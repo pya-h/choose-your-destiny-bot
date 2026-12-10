@@ -36,7 +36,7 @@ _STORY_COLUMNS = (
 _TURN_COLUMNS = "id, story_id, seq, kind, text, meta_json, created_at"
 _USER_COLUMNS = (
     "user_id, username, first_name, language, pov, tone, difficulty, section_length, "
-    "preferred_provider, preferred_model, streaming, created_at, last_seen_at"
+    "preferred_provider, preferred_model, streaming, created_at, last_seen_at, onboarded"
 )
 
 _STORY_VALUES = (
@@ -115,6 +115,15 @@ class Repository:
             raise RuntimeError(f"user {user_id} vanished after upsert")
         return _user_from_row(row)
 
+    async def set_language(
+        self, user_id: int, language: Language, *, onboarded: bool = True
+    ) -> bool:
+        changed = await self._db.execute(
+            "UPDATE users SET language = ?, onboarded = ? WHERE user_id = ?",
+            (language.value, int(onboarded), user_id),
+        )
+        return changed > 0
+
     async def save_preferences(self, user_id: int, preferences: UserPreferences) -> bool:
         changed = await self._db.execute(
             """
@@ -143,7 +152,7 @@ class Repository:
 
     async def create_story(self, story: Story) -> None:
         await self._db.execute(
-            f"INSERT INTO stories VALUES ({_STORY_VALUES})",
+            f"INSERT INTO stories ({_STORY_COLUMNS}) VALUES ({_STORY_VALUES})",
             _story_parameters(story),
         )
 
@@ -154,7 +163,7 @@ class Repository:
         async with self._db.transaction() as connection:
             if create:
                 await connection.execute(
-                    f"INSERT INTO stories VALUES ({_STORY_VALUES})",
+                    f"INSERT INTO stories ({_STORY_COLUMNS}) VALUES ({_STORY_VALUES})",
                     _story_parameters(story),
                 )
             else:
@@ -374,6 +383,7 @@ def _user_from_row(row: sqlite3.Row) -> User:
         preferences=preferences,
         created_at=rows.timestamp(row, "created_at"),
         last_seen_at=rows.timestamp(row, "last_seen_at"),
+        onboarded=rows.integer(row, "onboarded") == 1,
     )
 
 

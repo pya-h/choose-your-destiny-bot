@@ -93,7 +93,12 @@ _SCHEMA_V1: tuple[str, ...] = (
     """,
 )
 
-MIGRATIONS: tuple[Migration, ...] = (Migration(version=1, statements=_SCHEMA_V1),)
+_SCHEMA_V2: tuple[str, ...] = ("ALTER TABLE users ADD COLUMN onboarded INTEGER NOT NULL DEFAULT 0",)
+
+MIGRATIONS: tuple[Migration, ...] = (
+    Migration(version=1, statements=_SCHEMA_V1),
+    Migration(version=2, statements=_SCHEMA_V2),
+)
 
 
 async def apply_migrations(db: Database, now: datetime | None = None) -> None:

@@ -1,0 +1,374 @@
+"""Play loop: free-form actions, streaming sections, recap/undo/suggest, stop."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections.abc import Awaitable, Callable
+
+from aiogram import Bot, F, Router
+from aiogram.filters import Command, StateFilter
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+
+from opendestinies.bot.callbacks import encode
+from opendestinies.bot.i18n import Translator
+from opendestinies.bot.streaming import AiogramTransport, StreamingMessage
+from opendestinies.db.repository import Repository
+from opendestinies.llm.parser import MetaStatus
+from opendestinies.llm.types import StreamEvent, TextDelta
+from opendestinies.story.engine import EventSink, StoryEngine, TurnResult, UndoUnavailableError
+from opendestinies.story.models import ProviderModel, StorySetup, User
+from opendestinies.story.text import MAX_ACTION_LENGTH, has_control_characters
+
+logger = logging.getLogger(__name__)
+
+router = Router(name="play")
+
+_stream_min_chars = 48
+_stream_interval = 1.2
+
+_cooldown_seconds = 2.0
+_last_action_at: dict[int, float] = {}
+_active: dict[int, asyncio.Task[object]] = {}
+
+
+def configure(
+    *,
+    cooldown_seconds: float | None = None,
+    min_chars: int | None = None,
+    interval: float | None = None,
+) -> None:
+    global _cooldown_seconds, _stream_min_chars, _stream_interval
+    if cooldown_seconds is not None:
+        _cooldown_seconds = cooldown_seconds
+    if min_chars is not None:
+        _stream_min_chars = min_chars
+    if interval is not None:
+        _stream_interval = interval
+
+
+def turn_keyboard(translator: Translator, *, suggestions: bool = True) -> InlineKeyboardMarkup:
+    row = [
+        InlineKeyboardButton(text=translator.t("btn_recap"), callback_data=encode("turn", "recap")),
+        InlineKeyboardButton(text=translator.t("btn_undo"), callback_data=encode("turn", "undo")),
+    ]
+    if suggestions:
+        row.append(
+            InlineKeyboardButton(
+                text=translator.t("btn_suggest"), callback_data=encode("turn", "suggest")
+            )
+        )
+    row.append(
+        InlineKeyboardButton(
+            text=translator.t("btn_end_story"), callback_data=encode("turn", "end")
+        )
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[row[:2], row[2:]])
+
+
+def end_confirm_keyboard(translator: Translator) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=translator.t("btn_confirm_end"),
+                    callback_data=encode("turn", "end_confirm"),
+                ),
+                InlineKeyboardButton(
+                    text=translator.t("ns_btn_cancel"), callback_data=encode("cancel")
+                ),
+            ]
+        ]
+    )
+
+
+async def run_opening(
+    *,
+    message: Message,
+    setup: StorySetup,
+    engine: StoryEngine,
+    translator: Translator,
+    lock: asyncio.Lock,
+    bot: Bot,
+    preferred: ProviderModel | None = None,
+    streaming: bool = True,
+) -> TurnResult | None:
+    async def run(sink: EventSink) -> TurnResult:
+        return await engine.start_story(setup, on_event=sink, preferred=preferred)
+
+    return await _deliver(
+        message,
+        run,
+        translator=translator,
+        lock=lock,
+        bot=bot,
+        user_id=setup.user_id,
+        streaming_enabled=streaming,
+    )
+
+
+async def run_action(
+    *,
+    message: Message,
+    story_engine: StoryEngine,
+    translator: Translator,
+    lock: asyncio.Lock,
+    bot: Bot,
+    user_id: int,
+    action: str,
+    preferred: ProviderModel | None = None,
+    story_repository: Repository,
+    streaming: bool = True,
+) -> TurnResult | None:
+    story = await story_repository.get_active_story(user_id)
+    if story is None:
+        await message.answer(translator.t("no_active_story"))
+        return None
+    if story.status.is_finished:
+        await message.answer(translator.t("story_finished"))
+        return None
+
+    async def run(sink: EventSink) -> TurnResult:
+        return await story_engine.take_action(story, action, on_event=sink, preferred=preferred)
+
+    return await _deliver(
+        message,
+        run,
+        translator=translator,
+        lock=lock,
+        bot=bot,
+        user_id=user_id,
+        streaming_enabled=streaming,
+    )
+
+
+async def _deliver(
+    message: Message,
+    run: Callable[[EventSink], Awaitable[TurnResult]],
+    *,
+    translator: Translator,
+    lock: asyncio.Lock,
+    bot: Bot,
+    user_id: int,
+    streaming_enabled: bool = True,
+) -> TurnResult | None:
+    if lock.locked():
+        await message.answer(translator.t("still_writing"))
+        return None
+
+    async with lock:
+        streaming = StreamingMessage(
+            chat_id=message.chat.id,
+            transport=AiogramTransport(bot),
+            min_chars=_stream_min_chars,
+            interval=_stream_interval,
+            enabled=streaming_enabled,
+        )
+
+        async def sink(event: StreamEvent) -> None:
+            if isinstance(event, TextDelta):
+                await streaming.feed(event.text)
+
+        await streaming.start()
+        current = asyncio.current_task()
+        if current is not None:
+            _active[user_id] = current
+        result: TurnResult | None = None
+        try:
+            result = await run(sink)
+        except asyncio.CancelledError:
+            await streaming.finalize(footer=translator.t("error_footer"))
+            raise
+        except Exception:
+            logger.exception(
+                "generation failed", extra={"event": "generation_error", "user_id": user_id}
+            )
+            await streaming.finalize(footer=translator.t("error_footer"))
+            raise
+        finally:
+            _active.pop(user_id, None)
+
+        if result.error is not None:
+            await streaming.finalize(footer=translator.t("error_footer"))
+            await message.answer(
+                translator.t("what_do_you_do"), reply_markup=turn_keyboard(translator)
+            )
+            return result
+
+        if result.meta.status is MetaStatus.INVALID:
+            await streaming.finalize(footer=result.meta.reason or translator.t("invalid_action"))
+            await message.answer(
+                translator.t("what_do_you_do"), reply_markup=turn_keyboard(translator)
+            )
+            return result
+
+        footer_parts: list[str] = []
+        if result.answering_model is not None:
+            footer_parts.append(translator.t("answering_model", model=str(result.answering_model)))
+        if result.fallback_from is not None:
+            footer_parts.append(translator.t("fallback_from", model=str(result.fallback_from)))
+        await streaming.finalize(footer=" ".join(footer_parts) or None)
+        await message.answer(translator.t("what_do_you_do"), reply_markup=turn_keyboard(translator))
+        return result
+
+
+@router.message(StateFilter(None), F.text, ~F.text.startswith("/"))
+async def on_action(
+    message: Message,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    lock: asyncio.Lock,
+    engine: StoryEngine,
+    bot: Bot,
+) -> None:
+    raw = message.text or ""
+    if not raw.strip():
+        return
+    if len(raw) > MAX_ACTION_LENGTH:
+        await message.answer(translator.t("action_too_long", limit=MAX_ACTION_LENGTH))
+        return
+    if has_control_characters(raw):
+        await message.answer(translator.t("action_invalid"))
+        return
+
+    user_id = user.user_id
+    if lock.locked():
+        await message.answer(translator.t("still_writing"))
+        return
+    now = time.monotonic()
+    last = _last_action_at.get(user_id, 0.0)
+    if _cooldown_seconds and now - last < _cooldown_seconds:
+        await message.answer(translator.t("still_writing"))
+        return
+    _last_action_at[user_id] = now
+
+    await run_action(
+        message=message,
+        story_engine=engine,
+        translator=translator,
+        lock=lock,
+        bot=bot,
+        user_id=user_id,
+        action=raw.strip(),
+        preferred=user.preferences.preferred,
+        story_repository=repository,
+        streaming=user.preferences.streaming,
+    )
+
+
+@router.callback_query(F.data == encode("turn", "recap"))
+async def on_recap(
+    callback: CallbackQuery,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    engine: StoryEngine,
+) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is None:
+        return
+    story = await repository.get_active_story(user.user_id)
+    if story is None:
+        await target.answer(translator.t("no_active_story"))
+        return
+    synopsis, beats = await engine.recap(story)
+    if not synopsis and not beats:
+        await target.answer(translator.t("recap_empty"))
+        return
+    lines = [translator.t("recap_title")]
+    if synopsis:
+        lines.append(translator.t("recap_synopsis", synopsis=synopsis))
+    lines.extend(beats)
+    await target.answer("\n\n".join(lines))
+
+
+@router.callback_query(F.data == encode("turn", "undo"))
+async def on_undo(
+    callback: CallbackQuery,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    engine: StoryEngine,
+    lock: asyncio.Lock,
+) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is None:
+        return
+    if lock.locked():
+        await target.answer(translator.t("still_writing"))
+        return
+    story = await repository.get_active_story(user.user_id)
+    if story is None:
+        await target.answer(translator.t("no_active_story"))
+        return
+    try:
+        await engine.undo(story)
+    except UndoUnavailableError:
+        await target.answer(translator.t("undo_unavailable"))
+        return
+    await target.answer(translator.t("undo_done"))
+
+
+@router.callback_query(F.data == encode("turn", "suggest"))
+async def on_suggest(callback: CallbackQuery, translator: Translator) -> None:
+    await callback.answer(translator.t("coming_soon"))  # Phase 12 implements Suggest
+
+
+@router.message(Command("stop"))
+async def cmd_stop(message: Message, translator: Translator) -> None:
+    await message.answer(translator.t("end_confirm"), reply_markup=end_confirm_keyboard(translator))
+
+
+@router.callback_query(F.data == encode("turn", "end"))
+async def on_end(callback: CallbackQuery, translator: Translator) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is None:
+        return
+    await target.answer(translator.t("end_confirm"), reply_markup=end_confirm_keyboard(translator))
+
+
+@router.callback_query(F.data == encode("turn", "end_confirm"))
+async def on_end_confirm(
+    callback: CallbackQuery,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    engine: StoryEngine,
+) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is None:
+        return
+
+    task = _active.get(user.user_id)
+    if task is not None and not task.done():
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    story = await repository.get_active_story(user.user_id)
+    if story is None:
+        await target.answer(translator.t("no_active_story"))
+        return
+    if story.status.is_finished:
+        await target.answer(translator.t("story_finished"))
+        return
+    await engine.end_story(story)
+    await target.answer(translator.t("story_ended"))
+
+
+@router.callback_query(F.data == encode("cancel"))
+async def on_cancel_plain(callback: CallbackQuery, translator: Translator) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is not None:
+        await target.answer(translator.t("ns_cancelled"))
+
+
+def _message_of(callback: CallbackQuery) -> Message | None:
+    return callback.message if isinstance(callback.message, Message) else None

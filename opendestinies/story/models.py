@@ -146,6 +146,7 @@ class User:
     preferences: UserPreferences
     created_at: datetime
     last_seen_at: datetime
+    onboarded: bool = False
 
 
 @dataclass(frozen=True, slots=True)

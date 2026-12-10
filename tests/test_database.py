@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 
 from opendestinies.db.connection import Database
-from opendestinies.db.migrations import SchemaTooNewError, apply_migrations
+from opendestinies.db.migrations import MIGRATIONS, SchemaTooNewError, apply_migrations
 from opendestinies.db.repository import Repository
 from opendestinies.db.seed import seed_demo
 from opendestinies.story.models import (
@@ -77,10 +77,10 @@ async def test_migrations_apply_twice(database: Database) -> None:
 
     assert {"users", "stories", "turns", "achievements", "migrations"} <= names
     rows = await database.fetch_all("SELECT COUNT(*) AS total FROM migrations")
-    assert int(rows[0]["total"]) == 1
+    assert int(rows[0]["total"]) == len(MIGRATIONS)
     version = await database.fetch_one("PRAGMA user_version")
     assert version is not None
-    assert int(version["user_version"]) == 1
+    assert int(version["user_version"]) == MIGRATIONS[-1].version
 
 
 async def test_migrations_refuse_newer_schema(database: Database) -> None:

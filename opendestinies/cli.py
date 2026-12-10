@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TextIO
 
 from opendestinies import __version__
+from opendestinies.bot.app import run_bot
 from opendestinies.config import Settings
 from opendestinies.llm.fake import fake_setup
 from opendestinies.llm.health import HealthRegistry
@@ -58,13 +59,16 @@ def parse_args(argv: Sequence[str] | None = None) -> CliOptions:
 
 def main(argv: Sequence[str] | None = None) -> int:
     options = parse_args(argv)
-    _configure_logging()
     if options.dry_run:
+        _configure_logging()
         run_dry_run(sys.stdout)
         return 0
-    mode = "--healthcheck" if options.healthcheck else "polling"
-    sys.stderr.write(f"opendestinies: {mode} mode is not implemented yet\n")
-    return NOT_WIRED_EXIT
+    if options.healthcheck:
+        _configure_logging()
+        sys.stderr.write("opendestinies: --healthcheck mode is not implemented yet\n")
+        return NOT_WIRED_EXIT
+    asyncio.run(run_bot())
+    return 0
 
 
 def _configure_logging() -> None:
