@@ -1,0 +1,130 @@
+from pathlib import Path
+
+import pytest
+
+from opendestinies.config import (
+    ConfigurationError,
+    ProviderName,
+    Settings,
+    build_model_registry,
+)
+from opendestinies.story.models import ProviderModel
+from tests.support import settings_with
+
+
+def test_defaults() -> None:
+    settings = settings_with()
+
+    assert settings.llm_primary is ProviderName.GEMINI
+    assert settings.llm_providers[0] is ProviderName.GEMINI
+    assert settings.database_path.name == "opendestinies.db"
+    assert settings.max_output_tokens == 600
+    assert settings.ollama_models == []
+
+
+def test_env_csv_parsing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LLM_PROVIDERS", " groq , gemini ,, ")
+    monkeypatch.setenv("GROQ_MODELS", "openai/gpt-oss-120b, llama-4")
+    monkeypatch.setenv("GEMINI_API_KEY", "placeholder-key")
+
+    settings = Settings()
+
+    assert settings.llm_providers == [ProviderName.GROQ, ProviderName.GEMINI]
+    assert settings.groq_models == ["openai/gpt-oss-120b", "llama-4"]
+
+
+def test_blank_secrets_become_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GEMINI_API_KEY", "   ")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "")
+
+    settings = Settings()
+
+    assert settings.gemini_api_key is None
+    assert settings.cloudflare_account_id is None
+
+
+def test_registry_requires_a_configured_provider() -> None:
+    with pytest.raises(ConfigurationError, match="no usable LLM provider"):
+        build_model_registry(settings_with())
+
+
+def test_registry_builds_provider_model_pairs() -> None:
+    registry = build_model_registry(
+        settings_with(
+            gemini_api_key="key",
+            gemini_models=["flash", "gemma"],
+            openrouter_api_key="key",
+            openrouter_models=["gemma:free"],
+        )
+    )
+
+    assert registry.refs() == (
+        ProviderModel("gemini", "flash"),
+        ProviderModel("gemini", "gemma"),
+        ProviderModel("openrouter", "gemma:free"),
+    )
+    spec = registry.get(ProviderModel("gemini", "flash"))
+    assert spec is not None
+    assert spec.spec.base_url.startswith("https://generativelanguage")
+    assert spec.spec.max_output_tokens == 600
+
+
+def test_primary_provider_comes_first() -> None:
+    registry = build_model_registry(
+        settings_with(
+            llm_providers=["groq", "gemini"],
+            llm_primary="gemini",
+            gemini_api_key="key",
+            groq_api_key="key",
+        )
+    )
+
+    assert registry.refs()[0].provider == "gemini"
+    assert {ref.provider for ref in registry.refs()} == {"gemini", "groq"}
+
+
+def test_disabled_provider_is_skipped() -> None:
+    registry = build_model_registry(
+        settings_with(
+            gemini_api_key="key",
+            groq_api_key="key",
+            llm_disabled=["groq"],
+        )
+    )
+
+    assert all(ref.provider != "groq" for ref in registry.refs())
+
+
+def test_provider_without_key_is_not_registered() -> None:
+    registry = build_model_registry(settings_with(gemini_api_key="key"))
+
+    assert {ref.provider for ref in registry.refs()} == {"gemini"}
+
+
+def test_cloudflare_needs_account_id_and_token() -> None:
+    with pytest.raises(ConfigurationError):
+        build_model_registry(settings_with(cloudflare_api_token="token"))
+
+    registry = build_model_registry(
+        settings_with(cloudflare_api_token="token", cloudflare_account_id="abc123")
+    )
+    spec = registry.get(ProviderModel("cloudflare", "@cf/openai/gpt-oss-120b"))
+    assert spec is not None
+    assert "/accounts/abc123/" in spec.spec.base_url
+
+
+def test_ollama_needs_no_key() -> None:
+    registry = build_model_registry(settings_with(ollama_models=["qwen3.5:9b"]))
+
+    ref = registry.refs()[0]
+    assert ref == ProviderModel("ollama", "qwen3.5:9b")
+    assert registry.get(ref) is not None
+
+
+def test_secrets_are_not_exposed_in_repr() -> None:
+    settings = settings_with(gemini_api_key="super-secret-value")
+
+    assert "super-secret-value" not in repr(settings)
+    assert settings.secret_values() == ("super-secret-value",)

@@ -1,4 +1,5 @@
 import pytest
+
 from opendestinies import __version__
 from opendestinies.cli import NOT_WIRED_EXIT, main, parse_args
 
