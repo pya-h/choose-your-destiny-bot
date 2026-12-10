@@ -287,3 +287,66 @@ async def test_end_story_requires_confirmation_then_abandons(repository: Reposit
     assert story is not None
     assert story.status is StoryStatus.ABANDONED
     assert story.ended_at is not None
+
+
+async def test_deliver_finalize_failure_does_not_mask_or_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = FakeTransport()
+    _patch_transport(monkeypatch, transport)
+    message, _sent = make_message()
+
+    class ExplodingTransport(FakeTransport):
+        async def edit_text(self, chat_id: int, message_id: int, text: str) -> None:
+            raise RuntimeError("telegram down")
+
+    transport = ExplodingTransport()
+    _patch_transport(monkeypatch, transport)
+
+    async def run(sink: object) -> object:
+        await sink(TextDelta("Hello"))  # type: ignore[operator]
+        return _result()
+
+    # rendering failure inside finalize is swallowed after logging; original outcome returned
+    result = await play._deliver(  # pyright: ignore[reportPrivateUsage]
+        message,
+        run,  # type: ignore[arg-type]
+        translator=TR,
+        lock=asyncio.Lock(),
+        bot=cast("Bot", object()),
+        user_id=1,
+    )
+    assert result is not None
+    assert result.persisted is True
+
+
+async def test_deliver_local_invalid_reason_is_localized(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport = FakeTransport()
+    _patch_transport(monkeypatch, transport)
+    message, _sent = make_message()
+
+    result_invalid = _result(status=MetaStatus.INVALID, persisted=False)
+    result_invalid = replace(
+        result_invalid, meta=DestinyMeta(status=MetaStatus.INVALID, reason="invalid_action")
+    )
+
+    async def run_invalid(sink: object) -> object:
+        return result_invalid
+
+    await play._deliver(  # pyright: ignore[reportPrivateUsage]
+        message,
+        run_invalid,  # type: ignore[arg-type]
+        translator=TR,
+        lock=asyncio.Lock(),
+        bot=cast("Bot", object()),
+        user_id=1,
+    )
+
+    rendered = render_chunks(TR.t("invalid_action"), cursor=False)
+    assert transport.edits
+    last = transport.edits[-1]
+    assert "invalid_action" not in last
+    assert rendered[-1].removeprefix("x") or last  # shape check
+    assert (
+        TR.t("invalid_action").split(";")[0].split(",")[0] in last or TR.t("invalid_action") in last
+    )

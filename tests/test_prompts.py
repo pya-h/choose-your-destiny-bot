@@ -94,3 +94,24 @@ def test_turn_messages_include_bible_history_and_the_new_action() -> None:
 def test_max_tokens_leave_room_for_the_trailer() -> None:
     assert max_tokens_for(SectionLength.SHORT, 600) == 600
     assert max_tokens_for(SectionLength.LONG, 600) == 1_000
+
+
+def test_more_than_twelve_facts_are_rendered_up_to_capacity() -> None:
+    facts = [f"fact {index}" for index in range(50)]
+    codex = json.dumps({"facts": facts}, ensure_ascii=False)
+    from dataclasses import replace
+
+    from opendestinies.story.models import MAX_CODEX_FACTS
+
+    story = replace(STORY, codex_json=codex)
+    messages = build_turn_messages(story, (), "Continue.")
+    bible = messages[1].content
+
+    assert "fact 11" in bible
+    assert "fact 12" in bible  # previously truncated at 12
+    assert "fact 49" in bible
+    rendered_facts = [line for line in bible.splitlines() if line.startswith('- "fact ')]
+    assert len(rendered_facts) == MAX_CODEX_FACTS
+
+
+import json  # noqa: E402

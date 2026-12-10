@@ -392,3 +392,21 @@ async def test_meta_only_response_is_not_persisted(repository: Repository) -> No
     assert result.persisted is False
     assert result.error is not None
     assert await repository.recent_turns("story-1", 10) == ()
+
+
+async def test_recap_returns_three_narrator_beats_in_steady_state(repository: Repository) -> None:
+    engine, _ = _engine(
+        repository,
+        _section("Section 1."),
+        _section("Section 2."),
+        _section("Section 3."),
+        _section("Section 4."),
+    )
+    story = (await engine.start_story(_setup())).story
+    for index in range(1, 4):
+        story = (await engine.take_action(story, f"I go {index}.")).story
+
+    _synopsis, beats = await engine.recap(story)
+
+    assert len(beats) == 3
+    assert beats == ("Section 2.", "Section 3.", "Section 4.")

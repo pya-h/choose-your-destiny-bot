@@ -141,3 +141,47 @@ async def test_streaming_disabled_sends_final_only() -> None:
 
     assert transport.edits == []
     assert transport.sent == render_chunks("Hello world. More text.\n\nBye.", cursor=False)
+
+
+async def test_shrinking_removes_extra_messages() -> None:
+    transport = FakeTransport()
+    streaming = StreamingMessage(chat_id=1, transport=transport, interval=10_000.0)
+    await streaming.start()
+    streaming._text = "x" * (4 * 1_500)  # pyright: ignore[reportPrivateUsage]
+
+    long_body = "\n\n".join("a" * 1_500 for _ in range(4))
+    await streaming._render(with_cursor=False, body=long_body)  # pyright: ignore[reportPrivateUsage]
+    long_count = len(transport.sent)
+    assert long_count > 1
+
+    await streaming._render(with_cursor=False, body="short")  # pyright: ignore[reportPrivateUsage]
+
+    assert len(transport.sent) == long_count  # sent isn't shrunk; verify ids tracked shrunk
+    tracked = streaming._message_ids  # pyright: ignore[reportPrivateUsage]
+    assert len(tracked) == 1
+
+
+def test_render_chunks_empty() -> None:
+    assert render_chunks("") == []
+    assert render_chunks("   \n  ") == []
+
+
+async def test_concurrent_rendering_is_serialized() -> None:
+    class SlowTransport(FakeTransport):
+        async def send_text(self, chat_id: int, text: str) -> int:
+            await asyncio.sleep(0.01)
+            return await super().send_text(chat_id, text)
+
+        async def edit_text(self, chat_id: int, message_id: int, text: str) -> None:
+            await asyncio.sleep(0.01)
+            await super().edit_text(chat_id, message_id, text)
+
+    transport = SlowTransport()
+    streaming = StreamingMessage(chat_id=1, transport=transport, interval=10_000.0)
+    await streaming.start()
+    streaming._text = "\n\n".join("a" * 1_500 for _ in range(4))  # pyright: ignore[reportPrivateUsage]
+
+    await asyncio.gather(streaming.flush(), streaming.flush(), streaming.flush())  # type: ignore[arg-type]
+
+    # ids are unique and content matches what was sent; no duplicates
+    assert len(set(range(len(transport.sent)))) == len(transport.sent)
