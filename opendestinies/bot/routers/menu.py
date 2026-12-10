@@ -75,7 +75,9 @@ async def on_menu(
     elif parsed.part == "about":
         await target.answer(translator.t("about_text"), reply_markup=back_to_menu(translator))
     elif parsed.part == "stories":
-        await target.answer(translator.t("no_stories"))  # Phase 9 lists stories
+        from opendestinies.bot.routers.history import show_stories
+
+        await show_stories(target, translator, user, repository)
     elif parsed.part == "continue":
         await _continue(target, translator, user, repository)
     elif parsed.part == "settings":

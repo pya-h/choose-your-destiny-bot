@@ -26,7 +26,7 @@ from opendestinies.story.models import (
     User,
     UserPreferences,
 )
-from opendestinies.timeutil import to_iso
+from opendestinies.timeutil import to_iso, utc_date
 
 _STORY_COLUMNS = (
     "id, user_id, title, genre, seed, protagonist, language, pov, tone, difficulty, "
@@ -75,6 +75,16 @@ class PendingTurn:
     kind: TurnKind
     text: str
     meta_json: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class StoryStats:
+    stories_started: int
+    stories_finished: int
+    total_turns: int
+    total_words: int
+    favourite_genre: str | None
+    current_streak: int
 
 
 class Repository:
@@ -353,6 +363,45 @@ class Repository:
             (turn_count, word_count, story_id),
         )
 
+    async def story_stats(self, user_id: int, *, today: str | None = None) -> StoryStats:
+        async def scalar(sql: str, params: Sequence[object]) -> int:
+            row = await self._db.fetch_one(sql, params)
+            return rows.integer(row, "value") if row is not None else 0
+
+        started = await scalar(
+            "SELECT COUNT(*) AS value FROM stories WHERE user_id = ?", (user_id,)
+        )
+        finished = await scalar(
+            "SELECT COUNT(*) AS value FROM stories WHERE user_id = ? AND status != 'active'",
+            (user_id,),
+        )
+        total_turns = await scalar(
+            "SELECT COALESCE(SUM(turn_count), 0) AS value FROM stories WHERE user_id = ?",
+            (user_id,),
+        )
+        total_words = await scalar(
+            "SELECT COALESCE(SUM(word_count), 0) AS value FROM stories WHERE user_id = ?",
+            (user_id,),
+        )
+        favourite_row = await self._db.fetch_one(
+            """
+            SELECT genre FROM stories WHERE user_id = ?
+            GROUP BY genre ORDER BY COUNT(*) DESC, genre ASC LIMIT 1
+            """,
+            (user_id,),
+        )
+        streak_row = await self._db.fetch_one(
+            _STREAK_SQL, {"user_id": user_id, "today": today or utc_date()}
+        )
+        return StoryStats(
+            stories_started=started,
+            stories_finished=finished,
+            total_turns=total_turns,
+            total_words=total_words,
+            favourite_genre=rows.optional_text(favourite_row, "genre") if favourite_row else None,
+            current_streak=rows.integer(streak_row, "value") if streak_row is not None else 0,
+        )
+
     async def unlock_achievement(self, user_id: int, key: str, now: datetime) -> bool:
         inserted = await self._db.execute(
             """
@@ -405,6 +454,31 @@ async def _next_sequence(connection: aiosqlite.Connection, story_id: str) -> int
     if row is None:
         raise RuntimeError("next sequence query returned no row")
     return rows.integer(row, "next")
+
+
+_STREAK_SQL = """
+WITH RECURSIVE
+days(day) AS (
+    SELECT DISTINCT substr(created_at, 1, 10) FROM stories WHERE user_id = :user_id
+),
+anchor(start_day) AS (
+    SELECT CASE
+        WHEN EXISTS(SELECT 1 FROM days WHERE day = date(:today)) THEN date(:today)
+        WHEN EXISTS(SELECT 1 FROM days WHERE day = date(:today, '-1 day'))
+            THEN date(:today, '-1 day')
+        ELSE NULL
+    END
+),
+walk(day, value) AS (
+    SELECT start_day, 0 FROM anchor WHERE start_day IS NOT NULL
+    UNION ALL
+    SELECT date(walk.day, '-1 day'), walk.value + 1
+    FROM walk
+    WHERE EXISTS (SELECT 1 FROM days WHERE days.day = walk.day)
+    LIMIT 366
+)
+SELECT COALESCE(MAX(value), 0) AS value FROM walk
+"""
 
 
 def _user_from_row(row: sqlite3.Row) -> User:

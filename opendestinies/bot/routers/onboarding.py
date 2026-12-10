@@ -26,6 +26,7 @@ _COMMAND_KEYS = (
     ("help", "cmd_help"),
     ("about", "cmd_about"),
     ("language", "cmd_language"),
+    ("stats", "cmd_stats"),
     ("settings", "cmd_settings"),
     ("stop", "cmd_stop"),
 )

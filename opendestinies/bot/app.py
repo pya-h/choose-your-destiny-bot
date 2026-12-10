@@ -7,7 +7,7 @@ import logging
 from aiogram import Bot, Dispatcher
 
 from opendestinies.bot.middlewares import ErrorBoundaryMiddleware, UserMiddleware
-from opendestinies.bot.routers import endings, menu, onboarding, play, story_setup
+from opendestinies.bot.routers import endings, history, menu, onboarding, play, story_setup
 from opendestinies.config import ConfigurationError, Settings, build_model_registry
 from opendestinies.db.connection import Database
 from opendestinies.db.migrations import apply_migrations
@@ -72,5 +72,6 @@ def build_dispatcher(repository: Repository, engine: StoryEngine) -> Dispatcher:
     dispatcher.include_router(story_setup.router)
     dispatcher.include_router(play.router)
     dispatcher.include_router(endings.router)
+    dispatcher.include_router(history.router)
     dispatcher.include_router(menu.router)
     return dispatcher

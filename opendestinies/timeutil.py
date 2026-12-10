@@ -9,6 +9,10 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def utc_date() -> str:
+    return utc_now().date().isoformat()
+
+
 def to_iso(value: datetime) -> str:
     if value.tzinfo is None:
         raise ValueError("timestamps must be timezone-aware")

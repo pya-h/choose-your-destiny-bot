@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from opendestinies.bot.callbacks import encode
 from opendestinies.bot.i18n import Translator
+from opendestinies.bot.streaming import render_chunks
+from opendestinies.db.repository import Repository
 from opendestinies.story.genres import genre_label
-from opendestinies.story.models import Story, StoryStatus
+from opendestinies.story.models import Story, StoryStatus, TurnKind, User
 
 router = Router(name="endings")
 
@@ -69,5 +73,25 @@ async def on_export(callback: CallbackQuery, translator: Translator) -> None:
 
 
 @router.callback_query(F.data == encode("story", "read"))
-async def on_read(callback: CallbackQuery, translator: Translator) -> None:
-    await callback.answer(translator.t("coming_soon"))  # Phase 9 reads full stories
+async def on_read(
+    callback: CallbackQuery, translator: Translator, user: User, repository: Repository
+) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    stories = await repository.list_stories(user.user_id, 1)
+    if not stories:
+        await callback.message.answer(translator.t("no_active_story"))
+        return
+    story = stories[0]
+    all_turns = await repository.recent_turns(story.id, 1_000_000)
+    narrator_rows = [
+        turn for turn in all_turns if turn.kind in {TurnKind.NARRATOR, TurnKind.OPENING}
+    ]
+    if not narrator_rows:
+        await callback.message.answer(translator.t("recap_empty"))
+        return
+    for row in narrator_rows:
+        for chunk in render_chunks(row.text):
+            await callback.message.answer(chunk)
+            await asyncio.sleep(0.05)
