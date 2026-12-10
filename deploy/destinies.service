@@ -1,0 +1,31 @@
+[Unit]
+Description=Destinies Telegram story bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=destinies
+Group=destinies
+WorkingDirectory=/opt/destinies
+EnvironmentFile=/opt/destinies/.env
+ExecStart=/opt/destinies/.venv/bin/python -m destinies
+Restart=on-failure
+RestartSec=5
+
+# SIGTERM cancels in-flight generations and closes the database cleanly.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Hardening: only the data directory is writable.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/destinies/data
+
+# Logs go to journald. Cap disk use with journald's own settings, e.g. in
+# /etc/systemd/journald.conf: SystemMaxUse=500M
+
+[Install]
+WantedBy=multi-user.target
