@@ -1,0 +1,333 @@
+"""Hand-written queries for users, stories, turns and achievements."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime
+
+from opendestinies.db import rows
+from opendestinies.db.connection import Database
+from opendestinies.story.models import (
+    POV,
+    Achievement,
+    Difficulty,
+    Language,
+    SectionLength,
+    Story,
+    StoryCursor,
+    StoryStatus,
+    Tone,
+    Turn,
+    TurnKind,
+    User,
+    UserPreferences,
+)
+from opendestinies.timeutil import to_iso
+
+_STORY_COLUMNS = (
+    "id, user_id, title, genre, seed, protagonist, language, pov, tone, difficulty, "
+    "section_length, status, synopsis, codex_json, cover_seed, turn_count, word_count, "
+    "created_at, updated_at, ended_at"
+)
+_TURN_COLUMNS = "id, story_id, seq, kind, text, meta_json, created_at"
+_USER_COLUMNS = (
+    "user_id, username, first_name, language, pov, tone, difficulty, section_length, "
+    "preferred_provider, preferred_model, streaming, created_at, last_seen_at"
+)
+
+
+class Repository:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def get_user(self, user_id: int) -> User | None:
+        row = await self._db.fetch_one(
+            f"SELECT {_USER_COLUMNS} FROM users WHERE user_id = ?", (user_id,)
+        )
+        return None if row is None else _user_from_row(row)
+
+    async def upsert_user(
+        self,
+        user_id: int,
+        username: str | None,
+        first_name: str | None,
+        now: datetime,
+    ) -> User:
+        async with self._db.transaction() as connection:
+            await connection.execute(
+                """
+                INSERT INTO users (user_id, username, first_name, created_at, last_seen_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                  username = excluded.username,
+                  first_name = excluded.first_name,
+                  last_seen_at = excluded.last_seen_at
+                """,
+                (user_id, username, first_name, to_iso(now), to_iso(now)),
+            )
+            cursor = await connection.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE user_id = ?", (user_id,)
+            )
+            row = await cursor.fetchone()
+            await cursor.close()
+        if row is None:
+            raise RuntimeError(f"user {user_id} vanished after upsert")
+        return _user_from_row(row)
+
+    async def save_preferences(self, user_id: int, preferences: UserPreferences) -> bool:
+        changed = await self._db.execute(
+            """
+            UPDATE users
+            SET language = ?, pov = ?, tone = ?, difficulty = ?, section_length = ?,
+                preferred_provider = ?, preferred_model = ?, streaming = ?
+            WHERE user_id = ?
+            """,
+            (
+                preferences.language.value,
+                preferences.pov.value,
+                preferences.tone.value,
+                preferences.difficulty.value,
+                preferences.section_length.value,
+                preferences.preferred_provider,
+                preferences.preferred_model,
+                int(preferences.streaming),
+                user_id,
+            ),
+        )
+        return changed > 0
+
+    async def delete_user(self, user_id: int) -> bool:
+        deleted = await self._db.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+        return deleted > 0
+
+    async def create_story(self, story: Story) -> None:
+        await self._db.execute(
+            """
+            INSERT INTO stories (
+              id, user_id, title, genre, seed, protagonist, language, pov, tone,
+              difficulty, section_length, status, synopsis, codex_json, cover_seed,
+              turn_count, word_count, created_at, updated_at, ended_at
+            ) VALUES (
+              :id, :user_id, :title, :genre, :seed, :protagonist, :language, :pov, :tone,
+              :difficulty, :section_length, :status, :synopsis, :codex_json, :cover_seed,
+              :turn_count, :word_count, :created_at, :updated_at, :ended_at
+            )
+            """,
+            {
+                "id": story.id,
+                "user_id": story.user_id,
+                "title": story.title,
+                "genre": story.genre,
+                "seed": story.seed,
+                "protagonist": story.protagonist,
+                "language": story.language.value,
+                "pov": story.pov.value,
+                "tone": story.tone.value,
+                "difficulty": story.difficulty.value,
+                "section_length": story.section_length.value,
+                "status": story.status.value,
+                "synopsis": story.synopsis,
+                "codex_json": story.codex_json,
+                "cover_seed": story.cover_seed,
+                "turn_count": story.turn_count,
+                "word_count": story.word_count,
+                "created_at": to_iso(story.created_at),
+                "updated_at": to_iso(story.updated_at),
+                "ended_at": None if story.ended_at is None else to_iso(story.ended_at),
+            },
+        )
+
+    async def get_story(self, user_id: int, story_id: str) -> Story | None:
+        row = await self._db.fetch_one(
+            f"SELECT {_STORY_COLUMNS} FROM stories WHERE id = ? AND user_id = ?",
+            (story_id, user_id),
+        )
+        return None if row is None else _story_from_row(row)
+
+    async def get_active_story(self, user_id: int) -> Story | None:
+        row = await self._db.fetch_one(
+            f"""
+            SELECT {_STORY_COLUMNS} FROM stories
+            WHERE user_id = ? AND status = ?
+            ORDER BY updated_at DESC, id DESC
+            LIMIT 1
+            """,
+            (user_id, StoryStatus.ACTIVE.value),
+        )
+        return None if row is None else _story_from_row(row)
+
+    async def list_stories(
+        self, user_id: int, limit: int, before: StoryCursor | None = None
+    ) -> tuple[Story, ...]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        if before is None:
+            rows_ = await self._db.fetch_all(
+                f"""
+                SELECT {_STORY_COLUMNS} FROM stories
+                WHERE user_id = ?
+                ORDER BY updated_at DESC, id DESC
+                LIMIT ?
+                """,
+                (user_id, limit),
+            )
+        else:
+            rows_ = await self._db.fetch_all(
+                f"""
+                SELECT {_STORY_COLUMNS} FROM stories
+                WHERE user_id = ?
+                  AND (updated_at < ? OR (updated_at = ? AND id < ?))
+                ORDER BY updated_at DESC, id DESC
+                LIMIT ?
+                """,
+                (
+                    user_id,
+                    to_iso(before.updated_at),
+                    to_iso(before.updated_at),
+                    before.story_id,
+                    limit,
+                ),
+            )
+        return tuple(_story_from_row(row) for row in rows_)
+
+    async def count_stories(self, user_id: int) -> int:
+        row = await self._db.fetch_one(
+            "SELECT COUNT(*) AS total FROM stories WHERE user_id = ?", (user_id,)
+        )
+        if row is None:
+            raise RuntimeError("COUNT(*) returned no row")
+        return rows.integer(row, "total")
+
+    async def delete_story(self, user_id: int, story_id: str) -> bool:
+        deleted = await self._db.execute(
+            "DELETE FROM stories WHERE id = ? AND user_id = ?", (story_id, user_id)
+        )
+        return deleted > 0
+
+    async def append_turn(
+        self,
+        story_id: str,
+        seq: int,
+        kind: TurnKind,
+        text: str,
+        meta_json: str | None,
+        created_at: datetime,
+    ) -> int:
+        return await self._db.insert(
+            """
+            INSERT INTO turns (story_id, seq, kind, text, meta_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (story_id, seq, kind.value, text, meta_json, to_iso(created_at)),
+        )
+
+    async def next_sequence(self, story_id: str) -> int:
+        row = await self._db.fetch_one(
+            "SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM turns WHERE story_id = ?",
+            (story_id,),
+        )
+        if row is None:
+            raise RuntimeError("next sequence query returned no row")
+        return rows.integer(row, "next")
+
+    async def recent_turns(self, story_id: str, limit: int) -> tuple[Turn, ...]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        rows_ = await self._db.fetch_all(
+            f"""
+            SELECT {_TURN_COLUMNS} FROM turns
+            WHERE story_id = ?
+            ORDER BY seq DESC
+            LIMIT ?
+            """,
+            (story_id, limit),
+        )
+        return tuple(_turn_from_row(row) for row in reversed(rows_))
+
+    async def delete_turns_from(self, story_id: str, seq: int) -> int:
+        return await self._db.execute(
+            "DELETE FROM turns WHERE story_id = ? AND seq >= ?", (story_id, seq)
+        )
+
+    async def unlock_achievement(self, user_id: int, key: str, now: datetime) -> bool:
+        inserted = await self._db.execute(
+            """
+            INSERT OR IGNORE INTO achievements (user_id, key, unlocked_at)
+            VALUES (?, ?, ?)
+            """,
+            (user_id, key, to_iso(now)),
+        )
+        return inserted > 0
+
+    async def list_achievements(self, user_id: int) -> tuple[Achievement, ...]:
+        rows_ = await self._db.fetch_all(
+            "SELECT user_id, key, unlocked_at FROM achievements WHERE user_id = ? ORDER BY key",
+            (user_id,),
+        )
+        return tuple(_achievement_from_row(row) for row in rows_)
+
+
+def _user_from_row(row: sqlite3.Row) -> User:
+    preferences = UserPreferences(
+        language=Language(rows.text(row, "language")),
+        pov=POV(rows.text(row, "pov")),
+        tone=Tone(rows.text(row, "tone")),
+        difficulty=Difficulty(rows.text(row, "difficulty")),
+        section_length=SectionLength(rows.text(row, "section_length")),
+        preferred_provider=rows.optional_text(row, "preferred_provider"),
+        preferred_model=rows.optional_text(row, "preferred_model"),
+        streaming=rows.integer(row, "streaming") == 1,
+    )
+    return User(
+        user_id=rows.integer(row, "user_id"),
+        username=rows.optional_text(row, "username"),
+        first_name=rows.optional_text(row, "first_name"),
+        preferences=preferences,
+        created_at=rows.timestamp(row, "created_at"),
+        last_seen_at=rows.timestamp(row, "last_seen_at"),
+    )
+
+
+def _story_from_row(row: sqlite3.Row) -> Story:
+    return Story(
+        id=rows.text(row, "id"),
+        user_id=rows.integer(row, "user_id"),
+        title=rows.text(row, "title"),
+        genre=rows.text(row, "genre"),
+        seed=rows.optional_text(row, "seed"),
+        protagonist=rows.optional_text(row, "protagonist"),
+        language=Language(rows.text(row, "language")),
+        pov=POV(rows.text(row, "pov")),
+        tone=Tone(rows.text(row, "tone")),
+        difficulty=Difficulty(rows.text(row, "difficulty")),
+        section_length=SectionLength(rows.text(row, "section_length")),
+        status=StoryStatus(rows.text(row, "status")),
+        synopsis=rows.text(row, "synopsis"),
+        codex_json=rows.text(row, "codex_json"),
+        cover_seed=rows.integer(row, "cover_seed"),
+        turn_count=rows.integer(row, "turn_count"),
+        word_count=rows.integer(row, "word_count"),
+        created_at=rows.timestamp(row, "created_at"),
+        updated_at=rows.timestamp(row, "updated_at"),
+        ended_at=rows.optional_timestamp(row, "ended_at"),
+    )
+
+
+def _turn_from_row(row: sqlite3.Row) -> Turn:
+    return Turn(
+        id=rows.integer(row, "id"),
+        story_id=rows.text(row, "story_id"),
+        seq=rows.integer(row, "seq"),
+        kind=TurnKind(rows.text(row, "kind")),
+        text=rows.text(row, "text"),
+        meta_json=rows.optional_text(row, "meta_json"),
+        created_at=rows.timestamp(row, "created_at"),
+    )
+
+
+def _achievement_from_row(row: sqlite3.Row) -> Achievement:
+    return Achievement(
+        user_id=rows.integer(row, "user_id"),
+        key=rows.text(row, "key"),
+        unlocked_at=rows.timestamp(row, "unlocked_at"),
+    )

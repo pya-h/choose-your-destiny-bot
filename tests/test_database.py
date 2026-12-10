@@ -1,0 +1,257 @@
+import sqlite3
+from datetime import UTC, datetime
+
+import pytest
+
+from opendestinies.db.connection import Database
+from opendestinies.db.migrations import SchemaTooNewError, apply_migrations
+from opendestinies.db.repository import Repository
+from opendestinies.db.seed import seed_demo
+from opendestinies.story.models import (
+    POV,
+    Difficulty,
+    Language,
+    SectionLength,
+    Story,
+    StoryCursor,
+    StoryStatus,
+    Tone,
+    TurnKind,
+    UserPreferences,
+)
+
+NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
+def make_story(
+    story_id: str,
+    *,
+    user_id: int = 1,
+    updated_at: datetime = NOW,
+    status: StoryStatus = StoryStatus.ACTIVE,
+    title: str = "A Story",
+) -> Story:
+    return Story(
+        id=story_id,
+        user_id=user_id,
+        title=title,
+        genre="mystery",
+        seed=None,
+        protagonist="Mara",
+        language=Language.EN,
+        pov=POV.THIRD,
+        tone=Tone.MYSTERIOUS,
+        difficulty=Difficulty.BALANCED,
+        section_length=SectionLength.SHORT,
+        status=status,
+        synopsis="",
+        codex_json="{}",
+        cover_seed=1,
+        turn_count=0,
+        word_count=0,
+        created_at=updated_at,
+        updated_at=updated_at,
+        ended_at=None,
+    )
+
+
+async def test_connection_pragmas(database: Database) -> None:
+    journal = await database.fetch_one("PRAGMA journal_mode")
+    foreign_keys = await database.fetch_one("PRAGMA foreign_keys")
+    busy_timeout = await database.fetch_one("PRAGMA busy_timeout")
+
+    assert journal is not None
+    assert str(journal["journal_mode"]).lower() == "wal"
+    assert foreign_keys is not None
+    assert int(foreign_keys["foreign_keys"]) == 1
+    assert busy_timeout is not None
+    assert int(busy_timeout["timeout"]) == 5_000
+
+
+async def test_migrations_apply_twice(database: Database) -> None:
+    await apply_migrations(database, now=NOW)
+    await apply_migrations(database, now=NOW)
+
+    tables = await database.fetch_all("SELECT name FROM sqlite_master WHERE type = 'table'")
+    names = {str(row["name"]) for row in tables}
+
+    assert {"users", "stories", "turns", "achievements", "migrations"} <= names
+    rows = await database.fetch_all("SELECT COUNT(*) AS total FROM migrations")
+    assert int(rows[0]["total"]) == 1
+    version = await database.fetch_one("PRAGMA user_version")
+    assert version is not None
+    assert int(version["user_version"]) == 1
+
+
+async def test_migrations_refuse_newer_schema(database: Database) -> None:
+    await database.execute("PRAGMA user_version = 99")
+
+    with pytest.raises(SchemaTooNewError):
+        await apply_migrations(database)
+
+
+async def test_user_round_trip_and_preferences(repository: Repository) -> None:
+    created = await repository.upsert_user(10, "mara", "Mara", NOW)
+    assert created.user_id == 10
+    assert created.username == "mara"
+    assert created.preferences == UserPreferences()
+    assert created.created_at == NOW
+
+    preferences = UserPreferences(
+        language=Language.FA,
+        pov=POV.FIRST,
+        tone=Tone.DARK,
+        difficulty=Difficulty.BRUTAL,
+        section_length=SectionLength.LONG,
+        preferred_provider="gemini",
+        preferred_model="flash",
+        streaming=False,
+    )
+    assert await repository.save_preferences(10, preferences) is True
+
+    loaded = await repository.get_user(10)
+    assert loaded is not None
+    assert loaded.preferences == preferences
+    assert loaded.preferences.preferred is not None
+    assert str(loaded.preferences.preferred) == "gemini:flash"
+
+
+async def test_upsert_preserves_preferences_and_touches_last_seen(repository: Repository) -> None:
+    await repository.upsert_user(10, "mara", "Mara", NOW)
+    preferences = UserPreferences(language=Language.FA)
+    await repository.save_preferences(10, preferences)
+
+    later = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+    updated = await repository.upsert_user(10, "mara2", "Mara Two", later)
+
+    assert updated.preferences.language is Language.FA
+    assert updated.username == "mara2"
+    assert updated.last_seen_at == later
+    assert updated.created_at == NOW
+
+
+async def test_story_queries_are_scoped_to_owner(repository: Repository) -> None:
+    await repository.upsert_user(1, None, None, NOW)
+    await repository.upsert_user(2, None, None, NOW)
+    story = make_story("story-1")
+    await repository.create_story(story)
+
+    assert await repository.get_story(1, "story-1") == story
+    assert await repository.get_story(2, "story-1") is None
+    assert await repository.delete_story(2, "story-1") is False
+    assert await repository.delete_story(1, "story-1") is True
+
+
+async def test_active_story_and_turns(repository: Repository) -> None:
+    await repository.upsert_user(1, None, None, NOW)
+    await repository.create_story(make_story("old", updated_at=NOW))
+    await repository.create_story(make_story("new", updated_at=datetime(2026, 2, 1, tzinfo=UTC)))
+    await repository.create_story(
+        make_story("done", status=StoryStatus.ENDED, updated_at=datetime(2026, 3, 1, tzinfo=UTC))
+    )
+
+    active = await repository.get_active_story(1)
+    assert active is not None
+    assert active.id == "new"
+
+    assert await repository.next_sequence("new") == 1
+    await repository.append_turn("new", 1, TurnKind.OPENING, "first", None, NOW)
+    await repository.append_turn("new", 2, TurnKind.ACTION, "look", None, NOW)
+    await repository.append_turn("new", 3, TurnKind.NARRATOR, "second", "{}", NOW)
+    assert await repository.next_sequence("new") == 4
+
+    recent = await repository.recent_turns("new", 2)
+    assert [turn.seq for turn in recent] == [2, 3]
+    assert recent[1].kind is TurnKind.NARRATOR
+    assert recent[1].meta_json == "{}"
+
+    assert await repository.delete_turns_from("new", 3) == 1
+    assert await repository.next_sequence("new") == 3
+
+
+async def test_keyset_pagination_is_stable(repository: Repository) -> None:
+    await repository.upsert_user(1, None, None, NOW)
+    for index, story_id in enumerate(("a", "b", "c")):
+        await repository.create_story(
+            make_story(story_id, updated_at=datetime(2026, 1, 1, index, tzinfo=UTC))
+        )
+
+    first_page = await repository.list_stories(1, 2)
+    assert [story.id for story in first_page] == ["c", "b"]
+
+    second_page = await repository.list_stories(1, 2, StoryCursor.after(first_page[-1]))
+    assert [story.id for story in second_page] == ["a"]
+
+    assert await repository.count_stories(1) == 3
+
+
+async def test_achievements_are_idempotent(repository: Repository) -> None:
+    await repository.upsert_user(1, None, None, NOW)
+
+    assert await repository.unlock_achievement(1, "first_story", NOW) is True
+    assert await repository.unlock_achievement(1, "first_story", NOW) is False
+
+    achievements = await repository.list_achievements(1)
+    assert [achievement.key for achievement in achievements] == ["first_story"]
+
+
+async def test_cascade_delete_removes_stories_turns_and_achievements(
+    repository: Repository, database: Database
+) -> None:
+    story = await seed_demo(repository, now=NOW)
+    await repository.unlock_achievement(1, "first_story", NOW)
+
+    assert await repository.get_active_story(1) is not None
+    assert await repository.delete_user(1) is True
+
+    assert await repository.get_user(1) is None
+    assert await repository.get_story(1, story.id) is None
+    assert await repository.list_achievements(1) == ()
+    turns = await database.fetch_all("SELECT COUNT(*) AS total FROM turns")
+    assert int(turns[0]["total"]) == 0
+
+
+async def test_foreign_keys_are_enabled(repository: Repository) -> None:
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        await repository.create_story(make_story("orphan", user_id=999))
+
+
+async def test_transaction_rolls_back(database: Database, repository: Repository) -> None:
+    await repository.upsert_user(1, None, None, NOW)
+
+    async def insert_then_fail() -> None:
+        async with database.transaction() as connection:
+            await connection.execute(
+                "INSERT INTO stories (id, user_id, title, genre, language, pov, tone, "
+                "difficulty, section_length, status, cover_seed, created_at, updated_at) "
+                "VALUES ('x', 1, 't', 'g', 'en', 'third', 'balanced', 'balanced', "
+                "'short', 'active', 1, '2026-01-01', '2026-01-01')"
+            )
+            raise RuntimeError("stop")
+
+    with pytest.raises(RuntimeError, match="stop"):
+        await insert_then_fail()
+
+    assert await repository.get_story(1, "x") is None
+
+
+async def test_hot_queries_use_their_indexes(database: Database) -> None:
+    await apply_migrations(database)
+
+    active_plan = await database.fetch_all(
+        """
+        EXPLAIN QUERY PLAN
+        SELECT id FROM stories
+        WHERE user_id = 1 AND status = 'active'
+        ORDER BY updated_at DESC LIMIT 1
+        """
+    )
+    context_plan = await database.fetch_all(
+        """
+        EXPLAIN QUERY PLAN
+        SELECT id FROM turns WHERE story_id = 'x' ORDER BY seq DESC LIMIT 8
+        """
+    )
+
+    assert "idx_stories_user_updated" in " ".join(str(row["detail"]) for row in active_plan)
+    assert "idx_turns_story_seq" in " ".join(str(row["detail"]) for row in context_plan)
