@@ -443,7 +443,7 @@ async def on_suggest_pick(
         return
     action = suggestions[index]
     _suggestions.pop(user.user_id, None)
-    await run_action(
+    result = await run_action(
         message=target,
         story_engine=engine,
         translator=translator,
@@ -455,6 +455,8 @@ async def on_suggest_pick(
         story_repository=repository,
         streaming=user.preferences.streaming,
     )
+    if result is not None and result.persisted:
+        await notify_story_achievements(target, translator, repository, user.user_id, result.story)
 
 
 @router.callback_query(F.data == encode("turn", "surprise"))
@@ -489,7 +491,7 @@ async def on_surprise(
     if not suggestions:
         await target.answer(translator.t("error_generic"))
         return
-    await run_action(
+    result = await run_action(
         message=target,
         story_engine=engine,
         translator=translator,
@@ -501,6 +503,8 @@ async def on_surprise(
         story_repository=repository,
         streaming=user.preferences.streaming,
     )
+    if result is not None and result.persisted:
+        await notify_story_achievements(target, translator, repository, user.user_id, result.story)
 
 
 @router.message(Command("stop"))

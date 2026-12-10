@@ -350,3 +350,52 @@ async def test_deliver_local_invalid_reason_is_localized(monkeypatch: pytest.Mon
     assert (
         TR.t("invalid_action").split(";")[0].split(",")[0] in last or TR.t("invalid_action") in last
     )
+
+
+async def test_on_surprise_evaluates_achievements(repository: Repository) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    await repository.upsert_user(1, "p", "P", NOW)
+    story = _story("s1")
+    await repository.create_story(story)
+
+    result = TurnResult(
+        story=story,
+        prose="x",
+        meta=DestinyMeta(),
+        turn=None,
+        answering_model=None,
+        fallback_from=None,
+        persisted=True,
+    )
+    run_action_mock = AsyncMock(return_value=result)
+    notify_mock = AsyncMock(return_value=None)
+    engine = SimpleNamespace(suggest=AsyncMock(return_value=("A bold move.",)))
+
+    message, _sent = make_message()
+    callback, _answered = make_callback(encode("turn", "surprise"), message=message, user_id=1)
+    user = User(
+        user_id=1,
+        username="p",
+        first_name="P",
+        preferences=UserPreferences(),
+        created_at=NOW,
+        last_seen_at=NOW,
+    )
+
+    with (
+        patch.object(play, "run_action", run_action_mock),
+        patch.object(play, "notify_story_achievements", notify_mock),
+    ):
+        await play.on_surprise(
+            callback,
+            TR,
+            user,
+            repository,
+            asyncio.Lock(),
+            cast("StoryEngine", engine),
+            cast("Bot", object()),
+        )
+
+    notify_mock.assert_awaited_once()
