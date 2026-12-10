@@ -1,0 +1,292 @@
+import json
+from collections.abc import AsyncGenerator, Iterator
+from datetime import UTC, datetime
+
+import pytest
+
+from opendestinies.config import ProviderSpec
+from opendestinies.db.repository import Repository
+from opendestinies.llm.errors import ProviderStreamError
+from opendestinies.llm.fake import fake_setup
+from opendestinies.llm.health import HealthRegistry
+from opendestinies.llm.ratelimit import RateLimiter
+from opendestinies.llm.router import LlmRouter, RouterConfig
+from opendestinies.llm.types import ChatRequest, StreamEvent, TextDelta
+from opendestinies.story.engine import EngineConfig, StoryEngine, UndoUnavailableError
+from opendestinies.story.models import (
+    POV,
+    Difficulty,
+    Language,
+    ProviderModel,
+    SectionLength,
+    StorySetup,
+    StoryStatus,
+    Tone,
+    TurnKind,
+)
+
+NOW = datetime(2026, 1, 1, 12, tzinfo=UTC)
+FAKE = ProviderModel("fake", "scripted")
+
+
+@pytest.fixture(autouse=True)
+async def _player(repository: Repository) -> None:
+    await repository.upsert_user(1, "tester", "Tester", NOW)
+
+
+def _chunks(text: str) -> Iterator[str]:
+    words = text.split(" ")
+    for index, word in enumerate(words):
+        yield word if index == len(words) - 1 else f"{word} "
+
+
+class ScriptedClient:
+    def __init__(self, *texts: str | Exception) -> None:
+        self._texts: list[str | Exception] = list(texts)
+        self.calls: list[ChatRequest] = []
+
+    async def stream_chat(
+        self, spec: ProviderSpec, model: str, request: ChatRequest
+    ) -> AsyncGenerator[StreamEvent, None]:
+        self.calls.append(request)
+        text = self._texts.pop(0)
+        if isinstance(text, Exception):
+            raise text
+        for chunk in _chunks(text):
+            yield TextDelta(chunk)
+
+    async def probe(self, spec: ProviderSpec, model: str) -> None:
+        return None
+
+
+def _section(
+    prose: str,
+    status: str = "ongoing",
+    synopsis: str = "Mara holds a brass key.",
+    facts: tuple[str, ...] = ("the key is brass",),
+    reason: str | None = None,
+) -> str:
+    meta = {
+        "status": status,
+        "synopsis": synopsis,
+        "facts": list(facts),
+        "chapter": None,
+        "reason": reason,
+    }
+    return f"{prose}\n[[DESTINY_META]]\n{json.dumps(meta)}\n[[/DESTINY_META]]"
+
+
+def _setup() -> StorySetup:
+    return StorySetup(
+        user_id=1,
+        title="The Harbour Key",
+        genre="mystery",
+        seed="a stranger with a brass key",
+        protagonist="Mara",
+        language=Language.EN,
+        pov=POV.THIRD,
+        tone=Tone.BALANCED,
+        difficulty=Difficulty.BALANCED,
+        section_length=SectionLength.SHORT,
+    )
+
+
+def _engine(repository: Repository, *texts: str | Exception) -> tuple[StoryEngine, ScriptedClient]:
+    registry, _ = fake_setup()
+    client = ScriptedClient(*texts)
+    router = LlmRouter(
+        client=client,
+        registry=registry,
+        limiter=RateLimiter(registry.models),
+        health=HealthRegistry(),
+        config=RouterConfig(max_attempts=1),
+    )
+    engine = StoryEngine(
+        repository,
+        router,
+        EngineConfig(context_tokens=100_000),
+        clock=lambda: NOW,
+        new_id=lambda: "story-1",
+        new_cover_seed=lambda: 42,
+    )
+    return engine, client
+
+
+async def test_opening_persists_one_narrator_row(repository: Repository) -> None:
+    prose = "Rain tapped the glass. Mara turned the brass key."
+    engine, client = _engine(repository, _section(prose))
+    shown: list[str] = []
+
+    async def sink(event: StreamEvent) -> None:
+        if isinstance(event, TextDelta):
+            shown.append(event.text)
+
+    result = await engine.open(_setup(), on_event=sink)
+
+    assert result.persisted is True
+    assert result.prose == prose
+    assert result.answering_model == FAKE
+    assert "DESTINY_META" not in "".join(shown)
+    assert len(client.calls) == 1
+
+    story = await repository.get_story(1, "story-1")
+    assert story is not None
+    assert story.status is StoryStatus.ACTIVE
+    assert story.synopsis == "Mara holds a brass key."
+    assert json.loads(story.codex_json) == {"facts": ["the key is brass"]}
+    assert story.turn_count == 1
+    assert story.word_count == len(prose.split())
+    assert story.cover_seed == 42
+
+    turns = await repository.recent_turns(story.id, 10)
+    assert len(turns) == 1
+    assert turns[0].kind is TurnKind.OPENING
+    assert turns[0].text == prose
+    assert turns[0].meta_json is not None
+
+
+async def test_invalid_model_action_is_not_persisted(repository: Repository) -> None:
+    opening = _section("Rain fell. Mara waited.")
+    invalid = _section(
+        "That is not possible here.",
+        status="invalid",
+        synopsis="unchanged",
+        reason="there is no moon to fly to",
+    )
+    engine, client = _engine(repository, opening)
+    result = await engine.open(_setup())
+    assert result.persisted is True
+
+    invalid_engine, _ = _engine(repository, invalid)
+    second = await invalid_engine.take_action(result.story, "I fly to the moon.")
+
+    assert second.persisted is False
+    assert second.meta.status.value == "invalid"
+    assert second.meta.reason == "there is no moon to fly to"
+    stored = await repository.get_story(1, "story-1")
+    assert stored is not None
+    assert stored.synopsis == result.story.synopsis
+    assert stored.turn_count == 1
+    assert len(await repository.recent_turns("story-1", 10)) == 1
+    assert len(client.calls) == 1
+
+
+async def test_empty_action_is_rejected_locally(repository: Repository) -> None:
+    engine, client = _engine(repository, _section("Rain fell."))
+    result = await engine.open(_setup())
+
+    rejected = await engine.take_action(result.story, "   ")
+
+    assert rejected.persisted is False
+    assert rejected.meta.status.value == "invalid"
+    assert rejected.meta.reason == "invalid_action"
+    assert len(client.calls) == 1
+
+
+async def test_ended_action_updates_status_and_counters(repository: Repository) -> None:
+    engine, _ = _engine(
+        repository,
+        _section("Rain fell. Mara waited."),
+        _section(
+            "The door opened and the rain stopped.",
+            status="ended",
+            synopsis="Mara opened the pier door.",
+            facts=("the door is open",),
+            reason="the mystery is solved",
+        ),
+    )
+    opening = await engine.open(_setup())
+    result = await engine.take_action(opening.story, "I turn the key.")
+
+    assert result.persisted is True
+    assert result.finished is True
+    stored = await repository.get_story(1, "story-1")
+    assert stored is not None
+    assert stored.status is StoryStatus.ENDED
+    assert stored.ended_at == NOW
+    assert stored.turn_count == 2
+    assert stored.synopsis == "Mara opened the pier door."
+    turns = await repository.recent_turns("story-1", 10)
+    assert [turn.kind for turn in turns] == [TurnKind.OPENING, TurnKind.ACTION, TurnKind.NARRATOR]
+
+
+async def test_undo_restores_synopsis_codex_and_counters(repository: Repository) -> None:
+    engine, _ = _engine(
+        repository,
+        _section("Rain fell. Mara waited.", synopsis="first synopsis", facts=("first",)),
+        _section(
+            "The lock gave way.",
+            synopsis="second synopsis",
+            facts=("second",),
+        ),
+    )
+    opening = await engine.open(_setup())
+    second = await engine.take_action(opening.story, "I pull the key.")
+    restored = await engine.undo(second.story)
+
+    assert restored.synopsis == "first synopsis"
+    assert json.loads(restored.codex_json) == {"facts": ["first"]}
+    assert restored.turn_count == 1
+    assert restored.word_count == opening.story.word_count
+    assert restored.ended_at is None
+
+    stored = await repository.get_story(1, "story-1")
+    assert stored is not None
+    assert stored.synopsis == "first synopsis"
+    assert stored.turn_count == 1
+    assert len(await repository.recent_turns("story-1", 10)) == 1
+
+
+async def test_undo_on_an_empty_story_is_refused(repository: Repository) -> None:
+    engine, _ = _engine(repository, _section("Rain fell."))
+    result = await engine.open(_setup())
+    await repository.undo_from(result.story, 1)
+
+    try:
+        await engine.undo(result.story)
+    except UndoUnavailableError:
+        return
+    raise AssertionError("undo should have been refused")
+
+
+async def test_end_story_marks_it_abandoned(repository: Repository) -> None:
+    engine, _ = _engine(repository, _section("Rain fell."))
+    result = await engine.open(_setup())
+
+    ended = await engine.end_story(result.story)
+
+    assert ended.status is StoryStatus.ABANDONED
+    assert ended.ended_at == NOW
+    stored = await repository.get_story(1, "story-1")
+    assert stored is not None
+    assert stored.status is StoryStatus.ABANDONED
+
+
+async def test_recap_uses_synopsis_and_recent_beats(repository: Repository) -> None:
+    engine, _ = _engine(
+        repository,
+        _section("The harbour was quiet."),
+        _section("A knock came from below.", synopsis="Mara hears a knock."),
+    )
+    opening = await engine.open(_setup())
+    second = await engine.take_action(opening.story, "I listen.")
+
+    synopsis, beats = await engine.recap(second.story)
+
+    assert synopsis == "Mara hears a knock."
+    assert beats == ("The harbour was quiet.", "A knock came from below.")
+
+
+async def test_provider_error_keeps_the_story_resumable(repository: Repository) -> None:
+    opening_engine, _ = _engine(repository, _section("Rain fell."))
+    result = await opening_engine.open(_setup())
+    error_engine, _ = _engine(repository, ProviderStreamError("fake", "dropped"))
+
+    failed = await error_engine.take_action(result.story, "I open the door.")
+
+    assert failed.persisted is False
+    assert failed.error is not None
+    stored = await repository.get_story(1, "story-1")
+    assert stored is not None
+    assert stored.turn_count == 1
+    assert len(await repository.recent_turns("story-1", 10)) == 1

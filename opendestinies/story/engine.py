@@ -1,0 +1,301 @@
+"""Turn orchestration: build prompts, stream prose, parse meta and persist atomically."""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+from opendestinies.db.repository import PendingTurn, Repository
+from opendestinies.llm.errors import LlmError
+from opendestinies.llm.parser import DestinyMeta, MetaParser, MetaStatus, ParsedSection
+from opendestinies.llm.prompts import max_tokens_for
+from opendestinies.llm.router import LlmRouter
+from opendestinies.llm.types import ChatRequest, StreamEvent, StreamStarted, TextDelta
+from opendestinies.story.context import (
+    ContextPlanner,
+    codex_with_facts,
+    empty_codex,
+    facts_from_codex,
+    meta_from_json,
+    narrator_texts,
+)
+from opendestinies.story.models import (
+    ProviderModel,
+    Story,
+    StorySetup,
+    StoryStatus,
+    Turn,
+    TurnKind,
+)
+from opendestinies.story.text import clean_user_text, is_action_allowed
+from opendestinies.timeutil import utc_now
+
+type EventSink = Callable[[StreamEvent], Awaitable[None]]
+
+_NARRATOR_KINDS = frozenset({TurnKind.NARRATOR, TurnKind.OPENING})
+
+
+@dataclass(frozen=True, slots=True)
+class EngineConfig:
+    context_tokens: int
+    base_output_tokens: int = 600
+    context_turns: int = 8
+
+
+@dataclass(frozen=True, slots=True)
+class TurnResult:
+    story: Story
+    prose: str
+    meta: DestinyMeta
+    turn: Turn | None
+    answering_model: ProviderModel | None
+    fallback_from: ProviderModel | None
+    persisted: bool
+    error: str | None = None
+
+    @property
+    def finished(self) -> bool:
+        return self.meta.status in {MetaStatus.ENDED, MetaStatus.GAME_OVER}
+
+
+@dataclass(frozen=True, slots=True)
+class _Generation:
+    section: ParsedSection
+    answering_model: ProviderModel | None
+    fallback_from: ProviderModel | None
+    error: str | None
+
+
+class UndoUnavailableError(Exception):
+    pass
+
+
+async def _ignore_event(event: StreamEvent) -> None:
+    return None
+
+
+class StoryEngine:
+    def __init__(
+        self,
+        repository: Repository,
+        router: LlmRouter,
+        config: EngineConfig,
+        *,
+        clock: Callable[[], datetime] = utc_now,
+        new_id: Callable[[], str] | None = None,
+        new_cover_seed: Callable[[], int] | None = None,
+    ) -> None:
+        self._repository = repository
+        self._router = router
+        self._config = config
+        self._clock = clock
+        self._new_id = new_id or (lambda: secrets.token_hex(8))
+        self._new_cover_seed = new_cover_seed or (lambda: secrets.randbelow(2**31))
+
+    async def open(
+        self,
+        setup: StorySetup,
+        *,
+        on_event: EventSink = _ignore_event,
+        preferred: ProviderModel | None = None,
+    ) -> TurnResult:
+        story = self._new_story(setup)
+        request = self._planner(story).opening(story)
+        generation = await self._generate(request, on_event, preferred)
+
+        if generation.error is not None:
+            return self._result(story, generation, persisted=False)
+
+        meta = generation.section.meta
+        state = replace(
+            story,
+            synopsis=meta.synopsis,
+            codex_json=codex_with_facts(meta.facts),
+            turn_count=1,
+            word_count=_word_count(generation.section.prose),
+            updated_at=self._clock(),
+        )
+        await self._repository.commit_story(
+            state,
+            (PendingTurn(TurnKind.OPENING, generation.section.prose, meta.model_dump_json()),),
+            create=True,
+        )
+        saved = await self._repository.recent_turns(state.id, 1)
+        return self._result(state, generation, persisted=True, turn=saved[0] if saved else None)
+
+    async def take_action(
+        self,
+        story: Story,
+        action: str,
+        *,
+        on_event: EventSink = _ignore_event,
+        preferred: ProviderModel | None = None,
+    ) -> TurnResult:
+        if not is_action_allowed(action):
+            meta = DestinyMeta(status=MetaStatus.INVALID, reason="invalid_action")
+            generation = _Generation(ParsedSection("", meta, False), None, None, None)
+            return self._result(story, generation, persisted=False)
+
+        turns = await self._repository.recent_turns(story.id, self._config.context_turns * 2)
+        request = self._planner(story).turn(story, turns, action)
+        generation = await self._generate(request, on_event, preferred)
+
+        if generation.error is not None:
+            return self._result(story, generation, persisted=False)
+        if generation.section.meta.status is MetaStatus.INVALID:
+            return self._result(story, generation, persisted=False)
+
+        meta = generation.section.meta
+        now = self._clock()
+        status = {
+            MetaStatus.ENDED: StoryStatus.ENDED,
+            MetaStatus.GAME_OVER: StoryStatus.GAME_OVER,
+        }.get(meta.status, StoryStatus.ACTIVE)
+        facts = list(facts_from_codex(story.codex_json))
+        for fact in meta.facts:
+            if fact not in facts:
+                facts.append(fact)
+        state = replace(
+            story,
+            synopsis=meta.synopsis or story.synopsis,
+            codex_json=codex_with_facts(facts),
+            status=status,
+            turn_count=story.turn_count + 1,
+            word_count=story.word_count + _word_count(generation.section.prose),
+            updated_at=now,
+            ended_at=now if status.is_finished else None,
+        )
+        await self._repository.commit_story(
+            state,
+            (
+                PendingTurn(TurnKind.ACTION, action, None),
+                PendingTurn(TurnKind.NARRATOR, generation.section.prose, meta.model_dump_json()),
+            ),
+            create=False,
+        )
+        saved = await self._repository.recent_turns(state.id, 1)
+        return self._result(state, generation, persisted=True, turn=saved[0] if saved else None)
+
+    async def undo(self, story: Story) -> Story:
+        turns = await self._repository.recent_turns(story.id, self._config.context_turns * 2)
+        narrators = [turn for turn in turns if turn.kind in _NARRATOR_KINDS]
+        if not narrators:
+            raise UndoUnavailableError("story has no section to undo")
+        last = narrators[-1]
+        first_seq = last.seq
+        for turn in turns:
+            if turn.kind is TurnKind.ACTION and turn.seq + 1 == last.seq:
+                first_seq = turn.seq
+
+        removed = [turn for turn in turns if turn.seq >= first_seq]
+        remaining = [turn for turn in turns if turn.seq < first_seq]
+        previous = next(
+            (turn for turn in reversed(remaining) if turn.kind in _NARRATOR_KINDS),
+            None,
+        )
+        meta = meta_from_json(previous.meta_json) if previous is not None else DestinyMeta()
+        state = replace(
+            story,
+            synopsis=meta.synopsis,
+            codex_json=codex_with_facts(meta.facts) if previous is not None else empty_codex(),
+            status=StoryStatus.ACTIVE,
+            turn_count=max(0, story.turn_count - _narrator_count(removed)),
+            word_count=max(
+                0,
+                story.word_count
+                - sum(_word_count(t.text) for t in removed if t.kind in _NARRATOR_KINDS),
+            ),
+            updated_at=self._clock(),
+            ended_at=None,
+        )
+        await self._repository.undo_from(state, first_seq)
+        return state
+
+    async def end_story(self, story: Story) -> Story:
+        now = self._clock()
+        state = replace(story, status=StoryStatus.ABANDONED, updated_at=now, ended_at=now)
+        await self._repository.commit_story(state, (), create=False)
+        return state
+
+    async def recap(self, story: Story) -> tuple[str, tuple[str, ...]]:
+        turns = await self._repository.recent_turns(story.id, 3)
+        return story.synopsis, narrator_texts(turns)
+
+    def _planner(self, story: Story) -> ContextPlanner:
+        return ContextPlanner(
+            context_tokens=self._config.context_tokens,
+            output_tokens=max_tokens_for(story.section_length, self._config.base_output_tokens),
+            context_turns=self._config.context_turns,
+        )
+
+    def _new_story(self, setup: StorySetup) -> Story:
+        now = self._clock()
+        return Story(
+            id=self._new_id(),
+            user_id=setup.user_id,
+            title=clean_user_text(setup.title, 120) or "Untitled",
+            genre=setup.genre,
+            seed=clean_user_text(setup.seed, 600) or None,
+            protagonist=clean_user_text(setup.protagonist, 80) or None,
+            language=setup.language,
+            pov=setup.pov,
+            tone=setup.tone,
+            difficulty=setup.difficulty,
+            section_length=setup.section_length,
+            status=StoryStatus.ACTIVE,
+            synopsis="",
+            codex_json=empty_codex(),
+            cover_seed=self._new_cover_seed(),
+            turn_count=0,
+            word_count=0,
+            created_at=now,
+            updated_at=now,
+            ended_at=None,
+        )
+
+    async def _generate(
+        self, request: ChatRequest, on_event: EventSink, preferred: ProviderModel | None
+    ) -> _Generation:
+        parser = MetaParser()
+        answering: ProviderModel | None = None
+        fallback_from: ProviderModel | None = None
+        try:
+            async for event in self._router.stream(request, preferred):
+                if isinstance(event, StreamStarted):
+                    answering = event.provider
+                    fallback_from = event.fallback_from
+                    await on_event(event)
+                elif isinstance(event, TextDelta):
+                    visible = parser.feed(event.text)
+                    if visible:
+                        await on_event(TextDelta(visible))
+                else:
+                    await on_event(event)
+        except LlmError as error:
+            return _Generation(parser.finalize(), answering, fallback_from, str(error))
+        return _Generation(parser.finalize(), answering, fallback_from, None)
+
+    @staticmethod
+    def _result(
+        story: Story, generation: _Generation, *, persisted: bool, turn: Turn | None = None
+    ) -> TurnResult:
+        return TurnResult(
+            story=story,
+            prose=generation.section.prose,
+            meta=generation.section.meta,
+            turn=turn,
+            answering_model=generation.answering_model,
+            fallback_from=generation.fallback_from,
+            persisted=persisted,
+            error=generation.error,
+        )
+
+
+def _narrator_count(turns: Sequence[Turn]) -> int:
+    return sum(turn.kind in _NARRATOR_KINDS for turn in turns)
+
+
+def _word_count(text: str) -> int:
+    return len(text.split())

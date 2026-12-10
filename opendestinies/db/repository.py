@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
+
+import aiosqlite
 
 from opendestinies.db import rows
 from opendestinies.db.connection import Database
@@ -34,6 +38,43 @@ _USER_COLUMNS = (
     "user_id, username, first_name, language, pov, tone, difficulty, section_length, "
     "preferred_provider, preferred_model, streaming, created_at, last_seen_at"
 )
+
+_STORY_VALUES = (
+    ":id, :user_id, :title, :genre, :seed, :protagonist, :language, :pov, :tone, "
+    ":difficulty, :section_length, :status, :synopsis, :codex_json, :cover_seed, "
+    ":turn_count, :word_count, :created_at, :updated_at, :ended_at"
+)
+_STORY_UPDATE_COLUMNS = (
+    "title",
+    "genre",
+    "seed",
+    "protagonist",
+    "language",
+    "pov",
+    "tone",
+    "difficulty",
+    "section_length",
+    "status",
+    "synopsis",
+    "codex_json",
+    "cover_seed",
+    "turn_count",
+    "word_count",
+    "updated_at",
+    "ended_at",
+)
+_STORY_UPDATE_SQL = (
+    "UPDATE stories SET "
+    + ", ".join(f"{column} = :{column}" for column in _STORY_UPDATE_COLUMNS)
+    + " WHERE id = :id AND user_id = :user_id"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PendingTurn:
+    kind: TurnKind
+    text: str
+    meta_json: str | None
 
 
 class Repository:
@@ -102,40 +143,52 @@ class Repository:
 
     async def create_story(self, story: Story) -> None:
         await self._db.execute(
-            """
-            INSERT INTO stories (
-              id, user_id, title, genre, seed, protagonist, language, pov, tone,
-              difficulty, section_length, status, synopsis, codex_json, cover_seed,
-              turn_count, word_count, created_at, updated_at, ended_at
-            ) VALUES (
-              :id, :user_id, :title, :genre, :seed, :protagonist, :language, :pov, :tone,
-              :difficulty, :section_length, :status, :synopsis, :codex_json, :cover_seed,
-              :turn_count, :word_count, :created_at, :updated_at, :ended_at
-            )
-            """,
-            {
-                "id": story.id,
-                "user_id": story.user_id,
-                "title": story.title,
-                "genre": story.genre,
-                "seed": story.seed,
-                "protagonist": story.protagonist,
-                "language": story.language.value,
-                "pov": story.pov.value,
-                "tone": story.tone.value,
-                "difficulty": story.difficulty.value,
-                "section_length": story.section_length.value,
-                "status": story.status.value,
-                "synopsis": story.synopsis,
-                "codex_json": story.codex_json,
-                "cover_seed": story.cover_seed,
-                "turn_count": story.turn_count,
-                "word_count": story.word_count,
-                "created_at": to_iso(story.created_at),
-                "updated_at": to_iso(story.updated_at),
-                "ended_at": None if story.ended_at is None else to_iso(story.ended_at),
-            },
+            f"INSERT INTO stories VALUES ({_STORY_VALUES})",
+            _story_parameters(story),
         )
+
+    async def commit_story(
+        self, story: Story, turns: Sequence[PendingTurn], *, create: bool
+    ) -> tuple[int, ...]:
+        """Persist a story state and its new turns in one transaction."""
+        async with self._db.transaction() as connection:
+            if create:
+                await connection.execute(
+                    f"INSERT INTO stories VALUES ({_STORY_VALUES})",
+                    _story_parameters(story),
+                )
+            else:
+                await connection.execute(_STORY_UPDATE_SQL, _story_parameters(story))
+            next_seq = await _next_sequence(connection, story.id)
+            identifiers: list[int] = []
+            for offset, turn in enumerate(turns):
+                cursor = await connection.execute(
+                    "INSERT INTO turns (story_id, seq, kind, text, meta_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        story.id,
+                        next_seq + offset,
+                        turn.kind.value,
+                        turn.text,
+                        turn.meta_json,
+                        to_iso(story.updated_at),
+                    ),
+                )
+                identifier = cursor.lastrowid
+                await cursor.close()
+                identifiers.append(identifier or 0)
+            return tuple(identifiers)
+
+    async def undo_from(self, story: Story, first_seq: int) -> int:
+        """Delete turns from a sequence and restore the story state atomically."""
+        async with self._db.transaction() as connection:
+            await connection.execute(_STORY_UPDATE_SQL, _story_parameters(story))
+            cursor = await connection.execute(
+                "DELETE FROM turns WHERE story_id = ? AND seq >= ?", (story.id, first_seq)
+            )
+            deleted = cursor.rowcount
+            await cursor.close()
+            return deleted
 
     async def get_story(self, user_id: int, story_id: str) -> Story | None:
         row = await self._db.fetch_one(
@@ -265,6 +318,42 @@ class Repository:
             (user_id,),
         )
         return tuple(_achievement_from_row(row) for row in rows_)
+
+
+def _story_parameters(story: Story) -> dict[str, object]:
+    return {
+        "id": story.id,
+        "user_id": story.user_id,
+        "title": story.title,
+        "genre": story.genre,
+        "seed": story.seed,
+        "protagonist": story.protagonist,
+        "language": story.language.value,
+        "pov": story.pov.value,
+        "tone": story.tone.value,
+        "difficulty": story.difficulty.value,
+        "section_length": story.section_length.value,
+        "status": story.status.value,
+        "synopsis": story.synopsis,
+        "codex_json": story.codex_json,
+        "cover_seed": story.cover_seed,
+        "turn_count": story.turn_count,
+        "word_count": story.word_count,
+        "created_at": to_iso(story.created_at),
+        "updated_at": to_iso(story.updated_at),
+        "ended_at": None if story.ended_at is None else to_iso(story.ended_at),
+    }
+
+
+async def _next_sequence(connection: aiosqlite.Connection, story_id: str) -> int:
+    cursor = await connection.execute(
+        "SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM turns WHERE story_id = ?", (story_id,)
+    )
+    row = await cursor.fetchone()
+    await cursor.close()
+    if row is None:
+        raise RuntimeError("next sequence query returned no row")
+    return rows.integer(row, "next")
 
 
 def _user_from_row(row: sqlite3.Row) -> User:

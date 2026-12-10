@@ -149,6 +149,20 @@ class User:
 
 
 @dataclass(frozen=True, slots=True)
+class StorySetup:
+    user_id: int
+    title: str
+    genre: str
+    seed: str | None
+    protagonist: str | None
+    language: Language
+    pov: POV
+    tone: Tone
+    difficulty: Difficulty
+    section_length: SectionLength
+
+
+@dataclass(frozen=True, slots=True)
 class Story:
     id: str
     user_id: int

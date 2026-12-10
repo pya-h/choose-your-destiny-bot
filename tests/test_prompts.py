@@ -1,0 +1,96 @@
+from datetime import UTC, datetime
+
+from opendestinies.llm.prompts import (
+    build_opening_messages,
+    build_turn_messages,
+    max_tokens_for,
+)
+from opendestinies.story.models import (
+    POV,
+    Difficulty,
+    Language,
+    SectionLength,
+    Story,
+    StoryStatus,
+    Tone,
+    Turn,
+    TurnKind,
+)
+
+NOW = datetime(2026, 1, 1, 12, tzinfo=UTC)
+
+STORY = Story(
+    id="s1",
+    user_id=1,
+    title="The Harbour Key",
+    genre="mystery",
+    seed="a stranger with a brass key",
+    protagonist="Mara",
+    language=Language.FA,
+    pov=POV.FIRST,
+    tone=Tone.MYSTERIOUS,
+    difficulty=Difficulty.BRUTAL,
+    section_length=SectionLength.LONG,
+    status=StoryStatus.ACTIVE,
+    synopsis="Mara found a key that opens a door nobody admits exists.",
+    codex_json='{"facts":["the key is brass","the pier door is locked"]}',
+    cover_seed=7,
+    turn_count=1,
+    word_count=100,
+    created_at=NOW,
+    updated_at=NOW,
+    ended_at=None,
+)
+
+
+def _turn(seq: int, kind: TurnKind, text: str) -> Turn:
+    return Turn(seq, "s1", seq, kind, text, None, NOW)
+
+
+def test_system_prompt_carries_language_pov_tone_difficulty_and_length() -> None:
+    system = build_opening_messages(STORY)[0].content
+
+    assert "FA (فارسی)" in system
+    assert "first person, present tense" in system
+    assert "withheld information" in system
+    assert "real death is possible" in system
+    assert "350-500 words" in system
+    assert "a puzzle to solve" in system
+    assert "numbered choices" in system
+    assert "[[DESTINY_META]]" in system
+
+
+def test_opening_messages_quote_the_users_data() -> None:
+    opening = build_opening_messages(STORY)
+
+    assert len(opening) == 2
+    assert opening[0].role == "system"
+    assert '"a stranger with a brass key"' in opening[1].content
+    assert '"Mara"' in opening[1].content
+    assert "Write the opening section" in opening[1].content
+
+
+def test_turn_messages_include_bible_history_and_the_new_action() -> None:
+    turns = (
+        _turn(1, TurnKind.OPENING, "The rain would not stop."),
+        _turn(2, TurnKind.ACTION, "I take the key."),
+        _turn(3, TurnKind.NARRATOR, "The lock gave way."),
+    )
+
+    messages = build_turn_messages(STORY, turns, "I open the door.")
+
+    assert len(messages) == 6
+    assert messages[1].role == "user"
+    assert "Mara found a key" in messages[1].content
+    assert "the key is brass" in messages[1].content
+    assert [message.content for message in messages[2:5]] == [
+        "The rain would not stop.",
+        'Player action: "I take the key."',
+        "The lock gave way.",
+    ]
+    assert 'Player action: "I open the door."' in messages[-1].content
+
+
+def test_max_tokens_leave_room_for_the_trailer() -> None:
+    assert max_tokens_for(SectionLength.SHORT, 600) == 600
+    assert max_tokens_for(SectionLength.LONG, 600) == 1_000
