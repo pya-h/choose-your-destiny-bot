@@ -128,3 +128,60 @@ def test_secrets_are_not_exposed_in_repr() -> None:
 
     assert "super-secret-value" not in repr(settings)
     assert settings.secret_values() == ("super-secret-value",)
+
+
+def test_extra_body_json_is_parsed_per_provider() -> None:
+    settings = settings_with(
+        llm_extra_body_json='{"groq":{"top_p":0.9},"gemini":{"temperature":0.2}}'
+    )
+
+    assert settings.extra_body_for(ProviderName.GROQ) == {"top_p": 0.9}
+    assert settings.extra_body_for(ProviderName.GEMINI) == {"temperature": 0.2}
+    assert settings.extra_body_for(ProviderName.OLLAMA) == {}
+
+
+def test_extra_body_json_must_be_an_object() -> None:
+    settings = settings_with(llm_extra_body_json="[1,2,3]")
+
+    with pytest.raises(ConfigurationError, match="must be a JSON object"):
+        settings.extra_body_for(ProviderName.GROQ)
+
+
+def test_extra_body_json_must_be_valid_json() -> None:
+    settings = settings_with(llm_extra_body_json="{nope")
+
+    with pytest.raises(ConfigurationError, match="not valid JSON"):
+        settings.extra_body_for(ProviderName.GROQ)
+
+
+def test_registry_forwards_extra_body() -> None:
+    settings = settings_with(
+        gemini_api_key="x" * 16,
+        llm_extra_body_json='{"gemini":{"top_p":0.9}}',
+    )
+
+    registry = build_model_registry(settings)
+    gemini = next(item for item in registry.models if item.ref.provider == "gemini")
+
+    assert gemini.spec.extra_body == {"top_p": 0.9}
+
+
+def test_limits_json_overrides_provider_defaults() -> None:
+    settings = settings_with(
+        gemini_api_key="x" * 16,
+        llm_limits_json='{"gemini":{"rpm":60,"context_tokens":262144}}',
+    )
+
+    registry = build_model_registry(settings)
+    gemini = next(item for item in registry.models if item.ref.provider == "gemini")
+
+    assert gemini.spec.rpm == 60
+    assert gemini.spec.context_tokens == 262_144
+    assert gemini.spec.rpd > 0  # untouched fields keep provider defaults
+
+
+def test_limits_json_rejects_unknown_keys() -> None:
+    settings = settings_with(llm_limits_json='{"groq":{"burst":1}}')
+
+    with pytest.raises(ConfigurationError, match="unknown limit"):
+        settings.limits_for(ProviderName.GROQ)

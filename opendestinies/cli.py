@@ -10,11 +10,13 @@ from dataclasses import dataclass
 from typing import TextIO
 
 from opendestinies import __version__
+from opendestinies.config import Settings
 from opendestinies.llm.fake import fake_setup
 from opendestinies.llm.health import HealthRegistry
 from opendestinies.llm.ratelimit import RateLimiter
 from opendestinies.llm.router import LlmRouter
 from opendestinies.llm.types import ChatMessage, ChatRequest, TextDelta
+from opendestinies.logging_setup import setup_logging
 
 # distinct from 2 (bad usage) so scripts can tell "not built yet" from "bad flags"
 NOT_WIRED_EXIT = 3
@@ -32,12 +34,13 @@ def build_parser() -> argparse.ArgumentParser:
         description="An AI-narrated, open-ended interactive story bot for Telegram.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--dry-run",
         action="store_true",
         help="play one scripted story against a fake provider, without Telegram or keys",
     )
-    parser.add_argument(
+    modes.add_argument(
         "--healthcheck",
         action="store_true",
         help="check configuration, database access and provider key presence, then exit",
@@ -55,12 +58,18 @@ def parse_args(argv: Sequence[str] | None = None) -> CliOptions:
 
 def main(argv: Sequence[str] | None = None) -> int:
     options = parse_args(argv)
+    _configure_logging()
     if options.dry_run:
         run_dry_run(sys.stdout)
         return 0
     mode = "--healthcheck" if options.healthcheck else "polling"
     sys.stderr.write(f"opendestinies: {mode} mode is not implemented yet\n")
     return NOT_WIRED_EXIT
+
+
+def _configure_logging() -> None:
+    settings = Settings()
+    setup_logging(settings.log_level, settings.log_format, settings.secret_values())
 
 
 def run_dry_run(out: TextIO) -> None:

@@ -114,6 +114,7 @@ class OpenAICompatibleClient:
                     )
                     if response.status_code >= 400:
                         raise _http_error(spec.name, response, response.content)
+                    _ensure_model_listed(spec.name, response.content, model)
                     return
                 request = ChatRequest(
                     messages=(ChatMessage(role="user", content="ping"),),
@@ -144,6 +145,8 @@ def _request_body(model: str, request: ChatRequest, spec: ProviderSpec) -> dict[
     }
     if request.max_tokens is not None:
         body["max_tokens"] = request.max_tokens
+    if spec.include_usage:
+        body["stream_options"] = {"include_usage": True}
     for key, value in spec.extra_body.items():
         body.setdefault(key, value)
     return body
@@ -153,6 +156,37 @@ def _auth_headers(spec: ProviderSpec) -> dict[str, str]:
     if spec.api_key is None:
         return {}
     return {"Authorization": f"Bearer {spec.api_key.get_secret_value()}"}
+
+
+def _ensure_model_listed(provider: str, raw: bytes, model: str) -> None:
+    try:
+        document: object = json.loads(raw.decode("utf-8", "replace"))
+    except ValueError as exc:
+        raise ProviderStreamError(provider, f"malformed /models response: {exc}") from exc
+    ids = _listed_model_ids(document)
+    if ids is None:
+        return
+    wanted = model.removeprefix("models/")
+    if wanted in ids or model in ids:
+        return
+    raise ProviderStreamError(provider, f"model {model!r} is not in the provider's model list")
+
+
+def _listed_model_ids(document: object) -> set[str] | None:
+    if not isinstance(document, dict):
+        return None
+    data = cast("dict[str, object]", document).get("data")
+    if data is None:
+        return None
+    if not isinstance(data, list):
+        return None
+    ids: set[str] = set()
+    for item in cast("list[object]", data):
+        if isinstance(item, dict):
+            identifier = cast("dict[str, object]", item).get("id")
+            if isinstance(identifier, str):
+                ids.add(identifier.removeprefix("models/"))
+    return ids
 
 
 def _sse_data(line: str) -> str | None:

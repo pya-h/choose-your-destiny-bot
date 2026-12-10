@@ -121,7 +121,7 @@ async def test_opening_persists_one_narrator_row(repository: Repository) -> None
         if isinstance(event, TextDelta):
             shown.append(event.text)
 
-    result = await engine.open(_setup(), on_event=sink)
+    result = await engine.start_story(_setup(), on_event=sink)
 
     assert result.persisted is True
     assert result.prose == prose
@@ -145,6 +145,57 @@ async def test_opening_persists_one_narrator_row(repository: Repository) -> None
     assert turns[0].meta_json is not None
 
 
+async def test_three_chunk_opening_with_meta(repository: Repository) -> None:
+    opening_prose = "The lanterns had gone out. Mara stood on the wet stones. A knock echoed."
+    meta = json.dumps(
+        {
+            "status": "ongoing",
+            "synopsis": "Mara stands on wet stones; something knocks on the pier.",
+            "facts": ["lanterns are out", "Mara has a brass key"],
+            "chapter": "The Dark Pier",
+            "reason": None,
+        }
+    )
+    document = f"{opening_prose}\n[[DESTINY_META]]\n{meta}\n[[/DESTINY_META]]"
+    third = len(document) // 3
+    chunks = (document[:third], document[third : 2 * third], document[2 * third :])
+
+    class ThreeChunkClient(ScriptedClient):
+        async def stream_chat(
+            self, spec: ProviderSpec, model: str, request: ChatRequest
+        ) -> AsyncGenerator[StreamEvent, None]:
+            self.calls.append(request)
+            for chunk in chunks:
+                yield TextDelta(chunk)
+
+    registry, _ = fake_setup()
+    router = LlmRouter(
+        client=ThreeChunkClient(),
+        registry=registry,
+        limiter=RateLimiter(registry.models),
+        health=HealthRegistry(),
+        config=RouterConfig(max_attempts=1),
+    )
+    engine = StoryEngine(
+        repository,
+        router,
+        EngineConfig(context_tokens=100_000),
+        clock=lambda: NOW,
+        new_id=lambda: "story-1",
+        new_cover_seed=lambda: 1,
+    )
+
+    result = await engine.start_story(_setup())
+
+    assert result.persisted is True
+    assert result.prose == opening_prose
+    story = await repository.get_story(1, "story-1")
+    assert story is not None
+    assert story.title == "The Harbour Key"
+    assert story.synopsis == "Mara stands on wet stones; something knocks on the pier."
+    assert len(await repository.recent_turns(story.id, 10)) == 1
+
+
 async def test_invalid_model_action_is_not_persisted(repository: Repository) -> None:
     opening = _section("Rain fell. Mara waited.")
     invalid = _section(
@@ -154,7 +205,7 @@ async def test_invalid_model_action_is_not_persisted(repository: Repository) -> 
         reason="there is no moon to fly to",
     )
     engine, client = _engine(repository, opening)
-    result = await engine.open(_setup())
+    result = await engine.start_story(_setup())
     assert result.persisted is True
 
     invalid_engine, _ = _engine(repository, invalid)
@@ -173,7 +224,7 @@ async def test_invalid_model_action_is_not_persisted(repository: Repository) -> 
 
 async def test_empty_action_is_rejected_locally(repository: Repository) -> None:
     engine, client = _engine(repository, _section("Rain fell."))
-    result = await engine.open(_setup())
+    result = await engine.start_story(_setup())
 
     rejected = await engine.take_action(result.story, "   ")
 
@@ -195,7 +246,7 @@ async def test_ended_action_updates_status_and_counters(repository: Repository) 
             reason="the mystery is solved",
         ),
     )
-    opening = await engine.open(_setup())
+    opening = await engine.start_story(_setup())
     result = await engine.take_action(opening.story, "I turn the key.")
 
     assert result.persisted is True
@@ -220,7 +271,7 @@ async def test_undo_restores_synopsis_codex_and_counters(repository: Repository)
             facts=("second",),
         ),
     )
-    opening = await engine.open(_setup())
+    opening = await engine.start_story(_setup())
     second = await engine.take_action(opening.story, "I pull the key.")
     restored = await engine.undo(second.story)
 
@@ -239,7 +290,7 @@ async def test_undo_restores_synopsis_codex_and_counters(repository: Repository)
 
 async def test_undo_on_an_empty_story_is_refused(repository: Repository) -> None:
     engine, _ = _engine(repository, _section("Rain fell."))
-    result = await engine.open(_setup())
+    result = await engine.start_story(_setup())
     await repository.undo_from(result.story, 1)
 
     try:
@@ -251,7 +302,7 @@ async def test_undo_on_an_empty_story_is_refused(repository: Repository) -> None
 
 async def test_end_story_marks_it_abandoned(repository: Repository) -> None:
     engine, _ = _engine(repository, _section("Rain fell."))
-    result = await engine.open(_setup())
+    result = await engine.start_story(_setup())
 
     ended = await engine.end_story(result.story)
 
@@ -268,7 +319,7 @@ async def test_recap_uses_synopsis_and_recent_beats(repository: Repository) -> N
         _section("The harbour was quiet."),
         _section("A knock came from below.", synopsis="Mara hears a knock."),
     )
-    opening = await engine.open(_setup())
+    opening = await engine.start_story(_setup())
     second = await engine.take_action(opening.story, "I listen.")
 
     synopsis, beats = await engine.recap(second.story)
@@ -279,7 +330,7 @@ async def test_recap_uses_synopsis_and_recent_beats(repository: Repository) -> N
 
 async def test_provider_error_keeps_the_story_resumable(repository: Repository) -> None:
     opening_engine, _ = _engine(repository, _section("Rain fell."))
-    result = await opening_engine.open(_setup())
+    result = await opening_engine.start_story(_setup())
     error_engine, _ = _engine(repository, ProviderStreamError("fake", "dropped"))
 
     failed = await error_engine.take_action(result.story, "I open the door.")

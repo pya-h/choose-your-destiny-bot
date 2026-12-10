@@ -162,11 +162,32 @@ async def test_probe_uses_models_endpoint(client: OpenAICompatibleClient) -> Non
 
     async with respx.mock:
         route = respx.get(f"{spec.base_url}/models").mock(
-            return_value=httpx.Response(200, json={"data": []})
+            return_value=httpx.Response(200, json={"data": [{"id": MODEL}]})
         )
         await client.probe(spec, MODEL)
 
     assert route.called
+
+
+async def test_probe_rejects_a_model_missing_from_the_list(client: OpenAICompatibleClient) -> None:
+    spec = provider_spec("groq")
+
+    async with respx.mock:
+        respx.get(f"{spec.base_url}/models").mock(
+            return_value=httpx.Response(200, json={"data": [{"id": "some-other-model"}]})
+        )
+        with pytest.raises(ProviderStreamError, match="not in the provider's model list"):
+            await client.probe(spec, MODEL)
+
+
+async def test_probe_accepts_provider_prefixed_model_ids(client: OpenAICompatibleClient) -> None:
+    spec = provider_spec("groq")
+
+    async with respx.mock:
+        respx.get(f"{spec.base_url}/models").mock(
+            return_value=httpx.Response(200, json={"data": [{"id": f"models/{MODEL}"}]})
+        )
+        await client.probe(spec, MODEL)
 
 
 async def test_probe_falls_back_to_a_completion_without_models_endpoint(
@@ -218,3 +239,22 @@ def test_extra_body_cannot_override_core_fields() -> None:
 
     assert body["temperature"] == 0.9
     assert body["top_p"] == 0.9
+
+
+def test_stream_options_requests_usage() -> None:
+    from opendestinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
+
+    body = _request_body("model", REQUEST, provider_spec("groq"))
+
+    assert body["stream_options"] == {"include_usage": True}
+
+
+def test_stream_options_can_be_turned_off() -> None:
+    from dataclasses import replace
+
+    from opendestinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
+
+    spec = replace(provider_spec("groq"), include_usage=False)
+    body = _request_body("model", REQUEST, spec)
+
+    assert "stream_options" not in body

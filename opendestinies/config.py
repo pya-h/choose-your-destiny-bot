@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -98,6 +99,7 @@ class ProviderSpec:
     tpm: int
     max_output_tokens: int
     supports_models_endpoint: bool = True
+    include_usage: bool = True
     extra_body: Mapping[str, object] = field(default_factory=dict[str, object])
 
 
@@ -155,6 +157,12 @@ class Settings(BaseSettings):
     stream_min_chars: int = Field(default=48, ge=1)
     stream_interval_seconds: float = Field(default=1.2, gt=0)
     drop_pending_updates: bool = False
+
+    # per-provider extra request fields, keyed by provider name: {"groq":{"top_p":0.9}}
+    llm_extra_body_json: str = ""
+    # per-provider numeric limits keyed by provider name:
+    # {"groq":{"rpm":10,"rpd":100,"tpm":8000,"context_tokens":131072}}
+    llm_limits_json: str = ""
 
     llm_max_attempts: int = Field(default=3, ge=1)
     llm_backoff_base_seconds: float = Field(default=0.5, ge=0)
@@ -214,6 +222,46 @@ class Settings(BaseSettings):
                 return self.cloudflare_api_token
             case ProviderName.OLLAMA:
                 return None
+
+    def extra_body_for(self, provider: ProviderName) -> Mapping[str, object]:
+        raw = self.llm_extra_body_json.strip()
+        if not raw:
+            return {}
+        try:
+            document: object = json.loads(raw)
+        except ValueError as exc:
+            raise ConfigurationError(f"LLM_EXTRA_BODY_JSON is not valid JSON: {exc}") from exc
+        if not isinstance(document, dict):
+            raise ConfigurationError("LLM_EXTRA_BODY_JSON must be a JSON object")
+        provider_body = cast("dict[str, object]", document).get(provider.value, {})
+        if not isinstance(provider_body, dict):
+            raise ConfigurationError(
+                f"LLM_EXTRA_BODY_JSON[{provider.value!r}] must be a JSON object"
+            )
+        return cast("dict[str, object]", provider_body)
+
+    def limits_for(self, provider: ProviderName) -> Mapping[str, int]:
+        raw = self.llm_limits_json.strip()
+        if not raw:
+            return {}
+        try:
+            document: object = json.loads(raw)
+        except ValueError as exc:
+            raise ConfigurationError(f"LLM_LIMITS_JSON is not valid JSON: {exc}") from exc
+        if not isinstance(document, dict):
+            raise ConfigurationError("LLM_LIMITS_JSON must be a JSON object")
+        provider_limits = cast("dict[str, object]", document).get(provider.value, {})
+        if not isinstance(provider_limits, dict):
+            raise ConfigurationError(f"LLM_LIMITS_JSON[{provider.value!r}] must be an object")
+        allowed = {"rpm", "rpd", "tpm", "context_tokens"}
+        result: dict[str, int] = {}
+        for key, value in cast("dict[str, object]", provider_limits).items():
+            if key not in allowed:
+                raise ConfigurationError(f"unknown limit {key!r} for provider {provider.value}")
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ConfigurationError(f"limit {key!r} for {provider.value} must be >= 0")
+            result[key] = value
+        return result
 
     def models_for(self, provider: ProviderName) -> tuple[str, ...]:
         match provider:
@@ -312,15 +360,18 @@ def _provider_spec(settings: Settings, provider: ProviderName) -> ProviderSpec |
     if provider is not ProviderName.OLLAMA and api_key is None:
         return None
     defaults = _PROVIDER_DEFAULTS[provider]
+    overrides = settings.limits_for(provider)
     return ProviderSpec(
         name=provider.value,
         base_url=base_url,
         api_key=api_key,
         api_key_env=_API_KEY_ENV[provider],
-        context_tokens=defaults.context_tokens,
-        rpm=defaults.rpm,
-        rpd=defaults.rpd,
-        tpm=defaults.tpm,
+        context_tokens=overrides.get("context_tokens", defaults.context_tokens),
+        rpm=overrides.get("rpm", defaults.rpm),
+        rpd=overrides.get("rpd", defaults.rpd),
+        tpm=overrides.get("tpm", defaults.tpm),
         max_output_tokens=settings.max_output_tokens,
         supports_models_endpoint=defaults.supports_models_endpoint,
+        include_usage=provider is not ProviderName.CLOUDFLARE,
+        extra_body=settings.extra_body_for(provider),
     )

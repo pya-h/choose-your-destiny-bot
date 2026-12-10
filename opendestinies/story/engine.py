@@ -94,7 +94,7 @@ class StoryEngine:
         self._new_id = new_id or (lambda: secrets.token_hex(8))
         self._new_cover_seed = new_cover_seed or (lambda: secrets.randbelow(2**31))
 
-    async def open(
+    async def start_story(
         self,
         setup: StorySetup,
         *,
