@@ -159,5 +159,11 @@
   "data_export_sent": "Dein Daten-Backup wurde gesendet.",
   "delete_all_confirm": "Alle Geschichten, Handlungen und Einstellungen löschen? Bestätige, um alles zu löschen.",
   "delete_all_confirm_button": "Bestätigen — alles löschen",
-  "delete_all_done": "Alle deine Daten wurden gelöscht."
+  "delete_all_done": "Alle deine Daten wurden gelöscht.",
+  "chapter_label": "Kapitel {number}",
+  "export_by": "Eine Geschichte von",
+  "contents": "Inhalt",
+  "the_end": "Ende",
+  "export_sent_size": "Gesendet. Dateigröße: {size}",
+  "cmd_export": "Geschichte exportieren (PDF, EPUB, Markdown, TXT)"
 }

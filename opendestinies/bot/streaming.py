@@ -30,6 +30,15 @@ class TelegramTransport(Protocol):
 
     async def send_typing(self, chat_id: int) -> None: ...
 
+    async def delete_message(self, chat_id: int, message_id: int) -> None: ...
+
+
+async def _safe_delete(transport: TelegramTransport, chat_id: int, message_id: int) -> None:
+    try:
+        await transport.delete_message(chat_id, message_id)
+    except TelegramBadRequest:
+        return  # already gone or cannot be removed; leave it rather than failing the render
+
 
 class AiogramTransport:
     def __init__(self, bot: Bot) -> None:
@@ -45,6 +54,9 @@ class AiogramTransport:
     async def send_typing(self, chat_id: int) -> None:
         await _send_typing(self._bot, chat_id)
 
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        await _retry(lambda: _delete(self._bot, chat_id, message_id))
+
 
 async def _send(bot: Bot, chat_id: int, text: str) -> Message:
     return await bot.send_message(chat_id=chat_id, text=text)
@@ -56,6 +68,10 @@ async def _edit(bot: Bot, chat_id: int, message_id: int, text: str) -> None:
 
 async def _send_typing(bot: Bot, chat_id: int) -> None:
     await bot.send_chat_action(chat_id=chat_id, action="typing")
+
+
+async def _delete(bot: Bot, chat_id: int, message_id: int) -> None:
+    await bot.delete_message(chat_id=chat_id, message_id=message_id)
 
 
 async def _retry[T](operation: Callable[[], Awaitable[T]]) -> T:
@@ -92,6 +108,7 @@ class StreamingMessage:
     _flusher: asyncio.Task[None] | None = None
     _typing: asyncio.Task[None] | None = None
     _closed: bool = False
+    _render_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def __aenter__(self) -> StreamingMessage:
         await self.start()
@@ -167,23 +184,46 @@ class StreamingMessage:
         await self._render(with_cursor=False, body=body)
 
     async def _render(self, *, with_cursor: bool, body: str | None = None) -> None:
-        rendered = render_chunks(body if body is not None else self._text, cursor=with_cursor)
-        for index, chunk in enumerate(rendered):
-            if index < len(self._message_ids):
-                if self._rendered[index] == chunk:
-                    continue
-                await _retry(
-                    lambda chunk=chunk, index=index: _safe_edit(
-                        self.transport, self.chat_id, self._message_ids[index], chunk
+        async with self._render_lock:
+            rendered = [
+                chunk
+                for chunk in render_chunks(
+                    body if body is not None else self._text, cursor=with_cursor
+                )
+                if chunk
+            ]
+            if not rendered:
+                # remove any previously rendered content
+                extra_ids = list(self._message_ids)
+                self._message_ids.clear()
+                self._rendered.clear()
+                for message_id in extra_ids[1:] if extra_ids else []:
+                    await _safe_delete(self.transport, self.chat_id, message_id)
+                if extra_ids:
+                    await _safe_edit(self.transport, self.chat_id, extra_ids[0], _PLACEHOLDER)
+                return
+            for index, chunk in enumerate(rendered):
+                if index < len(self._message_ids):
+                    if self._rendered[index] == chunk:
+                        continue
+                    await _retry(
+                        lambda chunk=chunk, index=index: _safe_edit(
+                            self.transport, self.chat_id, self._message_ids[index], chunk
+                        )
                     )
-                )
-                self._rendered[index] = chunk
-            else:
-                message_id_result = await _retry(
-                    lambda chunk=chunk: self.transport.send_text(self.chat_id, chunk)
-                )
-                self._message_ids.append(message_id_result)
-                self._rendered.append(chunk)
+                    self._rendered[index] = chunk
+                else:
+                    message_id_result = await _retry(
+                        lambda chunk=chunk: self.transport.send_text(self.chat_id, chunk)
+                    )
+                    self._message_ids.append(message_id_result)
+                    self._rendered.append(chunk)
+            if len(self._message_ids) > len(rendered):
+                extra_ids = self._message_ids[len(rendered) :]
+                del self._message_ids[len(rendered) :]
+                del self._rendered[len(rendered) :]
+                for message_id in extra_ids:
+                    await _safe_delete(self.transport, self.chat_id, message_id)
 
     async def _flush_loop(self) -> None:
         try:
@@ -221,16 +261,19 @@ class StreamingMessage:
 def render_chunks(
     body: str, *, cursor: bool = False, max_len: int = MAX_TELEGRAM_CHARS
 ) -> list[str]:
+    if not body.strip():
+        return []
     rendered_len = max_len - (len(_CURSOR) if cursor else 0)
     chunks = _split(body, rendered_len if body else max_len)
-    if cursor:
+    chunks = [chunk for chunk in chunks if chunk.strip()]
+    if cursor and chunks:
         chunks[-1] = chunks[-1] + _CURSOR
     return chunks
 
 
 def _split(text: str, max_len: int) -> list[str]:
     if len(text) <= max_len:
-        return [text] if text else [""]
+        return [text] if text.strip() else []
     chunks: list[str] = []
     remaining = text
     while len(remaining) > max_len:
@@ -243,9 +286,11 @@ def _split(text: str, max_len: int) -> list[str]:
         if cut <= 0:
             cut = max_len
         piece = remaining[:cut].rstrip()
-        chunks.append(piece)
+        if piece.strip():
+            chunks.append(piece)
         remaining = remaining[cut:].lstrip()
-    chunks.append(remaining)
+    if remaining.strip():
+        chunks.append(remaining)
     return chunks
 
 

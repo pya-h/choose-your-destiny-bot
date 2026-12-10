@@ -341,3 +341,54 @@ async def test_provider_error_keeps_the_story_resumable(repository: Repository) 
     assert stored is not None
     assert stored.turn_count == 1
     assert len(await repository.recent_turns("story-1", 10)) == 1
+
+
+async def test_undo_replays_accumulated_facts_across_all_remaining_turns(
+    repository: Repository,
+) -> None:
+    engine, _ = _engine(
+        repository,
+        _section("Rain fell.", synopsis="start", facts=("a",)),
+        _section("The key appeared.", synopsis="key", facts=("b",)),
+        _section("The door opened.", synopsis="door", facts=("c",)),
+    )
+    story = (await engine.start_story(_setup())).story
+    after1 = await engine.take_action(story, "I look.")
+    after2 = await engine.take_action(after1.story, "I touch.")
+
+    restored = await engine.undo(after2.story)
+
+    facts = json.loads(restored.codex_json)["facts"]
+    assert facts == ["a", "b"]
+    assert restored.synopsis == "key"
+
+
+async def test_undo_restores_checkpoint_synopsis_when_meta_synopsis_is_empty(
+    repository: Repository,
+) -> None:
+    engine, _ = _engine(
+        repository,
+        _section("Rain fell.", synopsis="first synopsis", facts=("a",)),
+        _section("The key appeared.", synopsis="", facts=()),
+        _section("The door opened.", synopsis="third synopsis", facts=()),
+    )
+    story = (await engine.start_story(_setup())).story
+    after1 = await engine.take_action(story, "I look.")
+    after2 = await engine.take_action(after1.story, "I touch.")
+
+    restored = await engine.undo(after2.story)
+
+    assert restored.synopsis == "first synopsis"
+
+
+async def test_meta_only_response_is_not_persisted(repository: Repository) -> None:
+    meta = json.dumps(
+        {"status": "ongoing", "synopsis": "s", "facts": [], "chapter": None, "reason": None}
+    )
+    engine, _ = _engine(repository, f"[[DESTINY_META]]\n{meta}\n[[/DESTINY_META]]")
+
+    result = await engine.start_story(_setup())
+
+    assert result.persisted is False
+    assert result.error is not None
+    assert await repository.recent_turns("story-1", 10) == ()

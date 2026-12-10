@@ -159,5 +159,11 @@
   "data_export_sent": "Tu copia de datos fue enviada.",
   "delete_all_confirm": "¿Borrar todas las historias, acciones y preferencias? Confirma para borrarlo todo.",
   "delete_all_confirm_button": "Confirmar — borrar todo",
-  "delete_all_done": "Todos tus datos fueron borrados."
+  "delete_all_done": "Todos tus datos fueron borrados.",
+  "chapter_label": "Capítulo {number}",
+  "export_by": "Una historia de",
+  "contents": "Contenido",
+  "the_end": "Fin",
+  "export_sent_size": "Enviado. Tamaño del archivo: {size}",
+  "cmd_export": "Exportar historia (PDF, EPUB, Markdown, TXT)"
 }

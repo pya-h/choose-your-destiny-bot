@@ -9,6 +9,7 @@ from typing import cast
 from opendestinies.llm.types import ChatMessage
 from opendestinies.story.genres import genre_hint
 from opendestinies.story.models import (
+    MAX_CODEX_FACTS,
     POV,
     Difficulty,
     SectionLength,
@@ -175,7 +176,9 @@ def _facts_lines(story: Story) -> tuple[str, ...]:
     if not isinstance(facts, list) or not facts:
         return ("- (none)",)
     strings = cast("list[object]", facts)
-    return tuple(f"- {_data(fact, 200)}" for fact in strings[:12] if isinstance(fact, str))
+    return tuple(f"- {_data(fact, 200)}" for fact in strings if isinstance(fact, str))[
+        :MAX_CODEX_FACTS
+    ]
 
 
 def _data(value: str | None, limit: int) -> str:

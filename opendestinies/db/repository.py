@@ -71,6 +71,10 @@ _STORY_UPDATE_SQL = (
 )
 
 
+class StoryNotFoundError(Exception):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class PendingTurn:
     kind: TurnKind
@@ -179,7 +183,13 @@ class Repository:
                     _story_parameters(story),
                 )
             else:
-                await connection.execute(_STORY_UPDATE_SQL, _story_parameters(story))
+                update_cursor = await connection.execute(
+                    _STORY_UPDATE_SQL, _story_parameters(story)
+                )
+                updated = update_cursor.rowcount
+                await update_cursor.close()
+                if updated != 1:
+                    raise StoryNotFoundError(f"story {story.id} not found for user {story.user_id}")
             next_seq = await _next_sequence(connection, story.id)
             identifiers: list[int] = []
             for offset, turn in enumerate(turns):
@@ -203,7 +213,11 @@ class Repository:
     async def undo_from(self, story: Story, first_seq: int) -> int:
         """Delete turns from a sequence and restore the story state atomically."""
         async with self._db.transaction() as connection:
-            await connection.execute(_STORY_UPDATE_SQL, _story_parameters(story))
+            update_cursor = await connection.execute(_STORY_UPDATE_SQL, _story_parameters(story))
+            updated = update_cursor.rowcount
+            await update_cursor.close()
+            if updated != 1:
+                raise StoryNotFoundError(f"story {story.id} not found for user {story.user_id}")
             cursor = await connection.execute(
                 "DELETE FROM turns WHERE story_id = ? AND seq >= ?", (story.id, first_seq)
             )
@@ -311,6 +325,27 @@ class Repository:
             f"""
             SELECT {_TURN_COLUMNS} FROM turns
             WHERE story_id = ?
+            ORDER BY seq DESC
+            LIMIT ?
+            """,
+            (story_id, limit),
+        )
+        return tuple(_turn_from_row(row) for row in reversed(rows_))
+
+    async def all_turns(self, story_id: str) -> tuple[Turn, ...]:
+        rows_ = await self._db.fetch_all(
+            f"SELECT {_TURN_COLUMNS} FROM turns WHERE story_id = ? ORDER BY seq",
+            (story_id,),
+        )
+        return tuple(_turn_from_row(row) for row in rows_)
+
+    async def recent_narrator(self, story_id: str, limit: int = 3) -> tuple[Turn, ...]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        rows_ = await self._db.fetch_all(
+            f"""
+            SELECT {_TURN_COLUMNS} FROM turns
+            WHERE story_id = ? AND kind IN ('narrator', 'opening')
             ORDER BY seq DESC
             LIMIT ?
             """,

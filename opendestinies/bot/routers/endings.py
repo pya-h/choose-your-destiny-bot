@@ -64,14 +64,6 @@ def ending_keyboard(translator: Translator) -> InlineKeyboardMarkup:
     )
 
 
-@router.callback_query(F.data.startswith("1.export."))
-async def on_export(callback: CallbackQuery, translator: Translator) -> None:
-    await callback.answer()
-    # Phase 11 renders PDF/EPUB; keep callbacks answered safely in the meantime
-    if isinstance(callback.message, Message):
-        await callback.message.answer(translator.t("coming_soon"))
-
-
 @router.callback_query(F.data == encode("story", "read"))
 async def on_read(
     callback: CallbackQuery, translator: Translator, user: User, repository: Repository

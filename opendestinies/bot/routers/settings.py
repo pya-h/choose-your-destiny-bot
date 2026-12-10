@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     BufferedInputFile,
     CallbackQuery,
@@ -173,7 +174,10 @@ def _message_of(callback: CallbackQuery) -> Message | None:
 
 
 @router.message(Command("settings"))
-async def cmd_settings(message: Message, translator: Translator, user: User) -> None:
+async def cmd_settings(
+    message: Message, translator: Translator, user: User, state: FSMContext
+) -> None:
+    await state.clear()
     await message.answer(
         render_settings(translator, user), reply_markup=settings_keyboard(translator)
     )

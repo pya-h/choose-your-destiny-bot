@@ -29,6 +29,9 @@ class FakeTransport:
     async def send_typing(self, chat_id: int) -> None:
         self.typing_count += 1
 
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        pass
+
 
 async def test_final_text_equals_the_concatenation_and_edit_count_is_bounded() -> None:
     transport = FakeTransport()

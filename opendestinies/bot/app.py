@@ -9,6 +9,7 @@ from aiogram import Bot, Dispatcher
 from opendestinies.bot.middlewares import ErrorBoundaryMiddleware, UserMiddleware
 from opendestinies.bot.routers import (
     endings,
+    export,
     history,
     menu,
     onboarding,
@@ -87,6 +88,7 @@ def build_dispatcher(
     dispatcher.include_router(story_setup.router)
     dispatcher.include_router(play.router)
     dispatcher.include_router(endings.router)
+    dispatcher.include_router(export.router)
     dispatcher.include_router(history.router)
     dispatcher.include_router(settings.router)
     dispatcher.include_router(menu.router)

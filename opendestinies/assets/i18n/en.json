@@ -159,5 +159,11 @@
   "data_export_sent": "Your data backup was sent.",
   "delete_all_confirm": "Delete every story, action and preference? Press confirm to erase it all.",
   "delete_all_confirm_button": "Confirm — erase everything",
-  "delete_all_done": "All your data was deleted."
+  "delete_all_done": "All your data was deleted.",
+  "chapter_label": "Chapter {number}",
+  "export_by": "A story by",
+  "contents": "Contents",
+  "the_end": "The End",
+  "export_sent_size": "Sent. File size: {size}",
+  "cmd_export": "Export a story (PDF, EPUB, Markdown, TXT)"
 }

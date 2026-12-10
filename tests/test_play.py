@@ -103,6 +103,9 @@ class FakeTransport:
     async def send_typing(self, chat_id: int) -> None:
         self.typing_count += 1
 
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        pass
+
 
 def _patch_transport(monkeypatch: pytest.MonkeyPatch, transport: FakeTransport) -> None:
     def factory(bot: Bot) -> FakeTransport:

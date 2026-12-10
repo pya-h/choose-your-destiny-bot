@@ -6,7 +6,7 @@ import asyncio
 import secrets
 
 from aiogram import Bot, F, Router
-from aiogram.filters import StateFilter
+from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -294,6 +294,12 @@ def _callback_part(callback: CallbackQuery) -> str:
 # ---------- flow ----------
 
 
+@router.message(Command("cancel"))
+async def on_cancel_command(message: Message, translator: Translator, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer(translator.t("ns_cancelled"))
+
+
 async def open_new_story(
     message: Message,
     user: User,
@@ -335,7 +341,7 @@ async def on_genre(
     await _go_premise(target, translator, state)
 
 
-@router.message(StateFilter(NewStory.CUSTOM_GENRE), F.text)
+@router.message(StateFilter(NewStory.CUSTOM_GENRE), F.text, ~F.text.startswith("/"))
 async def on_custom_genre(message: Message, translator: Translator, state: FSMContext) -> None:
     raw = message.text or ""
     if has_control_characters(raw):
@@ -354,12 +360,12 @@ async def on_custom_genre(message: Message, translator: Translator, state: FSMCo
     await _go_premise(message, translator, state)
 
 
-@router.message(StateFilter(NewStory.CUSTOM_GENRE))
+@router.message(StateFilter(NewStory.CUSTOM_GENRE), ~F.text.startswith("/"))
 async def on_custom_genre_other(message: Message, translator: Translator) -> None:
     await message.answer(translator.t("ns_invalid_text"))
 
 
-@router.message(StateFilter(NewStory.PREMISE), F.text)
+@router.message(StateFilter(NewStory.PREMISE), F.text, ~F.text.startswith("/"))
 async def on_premise(message: Message, translator: Translator, state: FSMContext) -> None:
     raw = message.text or ""
     if has_control_characters(raw):
@@ -372,7 +378,7 @@ async def on_premise(message: Message, translator: Translator, state: FSMContext
     await _go_pov(message, translator, state, premise=premise or None)
 
 
-@router.message(StateFilter(NewStory.PREMISE))
+@router.message(StateFilter(NewStory.PREMISE), ~F.text.startswith("/"))
 async def on_premise_other(message: Message, translator: Translator) -> None:
     await message.answer(translator.t("ns_invalid_text"))
 

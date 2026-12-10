@@ -13,6 +13,7 @@ from opendestinies.llm.client import LlmClient
 from opendestinies.llm.errors import (
     AllProvidersFailedError,
     ProviderHTTPError,
+    ProviderRefusalError,
     ProviderStreamError,
     ProviderTimeoutError,
 )
@@ -140,6 +141,10 @@ class LlmRouter:
                         if attempt == self._config.max_attempts:
                             break
                         await self._sleep(self._backoff(attempt))
+
+                    except ProviderRefusalError:
+                        # a content refusal will fail on every provider; never retry or fall back
+                        raise
 
                     except (ProviderTimeoutError, ProviderStreamError) as error:
                         self._health.record_error(ref, error)

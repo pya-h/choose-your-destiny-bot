@@ -76,7 +76,7 @@ async def test_picking_persian_persists_and_rerenders_welcome_in_persian(
     callback, _answered = make_callback(encode("lang", "fa"), message=message)
     bot = FakeBot()
 
-    await on_language(callback, user, repository, cast("Bot", bot))
+    await on_language(callback, user, repository, cast("Bot", bot), _state())
 
     updated = await repository.get_user(1)
     assert updated is not None
@@ -111,7 +111,11 @@ async def test_stale_language_callback_is_answered_safely(repository: Repository
     user = _user()
     callback, _answered = make_callback(encode("lang", "xx"), message=message)
 
-    await on_language(callback, user, repository, cast("Bot", FakeBot()))
+    await on_language(callback, user, repository, cast("Bot", FakeBot()), _state())
     await on_language(
-        make_callback("garbage", message=message)[0], user, repository, cast("Bot", FakeBot())
+        make_callback("garbage", message=message)[0],
+        user,
+        repository,
+        cast("Bot", FakeBot()),
+        _state(),
     )

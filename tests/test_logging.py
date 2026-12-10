@@ -69,3 +69,19 @@ def test_console_formatter_prints_extras_and_redacts() -> None:
     assert "opendestinies.test: provider failed" in rendered
     assert "provider=groq" in rendered
     assert "hidden-secret" not in rendered
+
+
+def test_telegram_bot_token_redacted_in_urls_and_bot_prefix() -> None:
+    from opendestinies.logging_setup import redact
+
+    token = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk"
+    assert len(token.split(":", 1)[1]) >= 30
+    for sample in (
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        f"bot{token}",
+        token,
+        f"prefix {token} suffix",
+    ):
+        rendered = redact(sample)
+        assert token not in rendered
+        assert token.split(":", 1)[1] not in rendered

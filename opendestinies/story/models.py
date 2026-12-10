@@ -105,6 +105,9 @@ class TurnKind(StrEnum):
     SYSTEM = "system"
 
 
+MAX_CODEX_FACTS = 50  # total canon facts retained; per-turn new facts are capped at five
+
+
 @dataclass(frozen=True, slots=True, order=True)
 class ProviderModel:
     provider: str

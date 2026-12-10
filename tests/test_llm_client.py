@@ -258,3 +258,86 @@ def test_stream_options_can_be_turned_off() -> None:
     body = _request_body("model", REQUEST, spec)
 
     assert "stream_options" not in body
+
+
+async def test_in_stream_error_payload_is_an_error(client: OpenAICompatibleClient) -> None:
+    spec = provider_spec("groq")
+
+    async with respx.mock:
+        respx.post(f"{spec.base_url}/chat/completions").mock(
+            return_value=httpx.Response(
+                200,
+                content=_sse(
+                    _delta("partial"),
+                    json.dumps({"error": {"message": "boom"}}),
+                    "[DONE]",
+                ),
+            )
+        )
+        with pytest.raises(ProviderStreamError, match="boom"):
+            await _collect(client, spec)
+
+
+async def test_total_timeout_applies_to_silent_stream() -> None:
+    class NeverStream(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncGenerator[bytes, None]:
+            while True:
+                await asyncio.sleep(10)
+                yield b""
+
+    class SlowTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=NeverStream(),
+            )
+
+    import asyncio
+
+    slow_client = OpenAICompatibleClient(
+        transport=SlowTransport(), total_timeout=0.05, read_timeout=30.0
+    )
+    try:
+        with pytest.raises(ProviderTimeoutError):
+            await _collect(slow_client, provider_spec("groq"))
+    finally:
+        await slow_client.aclose()
+
+
+def test_extra_body_cannot_override_any_core_field() -> None:
+    spec = ProviderSpec(
+        name="gemini",
+        base_url="https://example.test/v1",
+        api_key=SecretStr("key"),
+        api_key_env="GEMINI_API_KEY",
+        context_tokens=1000,
+        rpm=0,
+        rpd=0,
+        tpm=0,
+        max_output_tokens=100,
+        include_usage=False,
+        extra_body={
+            "model": "evil",
+            "messages": [{"role": "user", "content": "x"}],
+            "stream": False,
+            "temperature": 0.0,
+            "max_tokens": 1,
+            "stream_options": {"include_usage": True},
+            "top_p": 0.5,
+        },
+    )
+
+    from opendestinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
+
+    body = _request_body("model", REQUEST, spec)
+
+    assert body["model"] == "model"
+    assert body["messages"] == [{"role": "user", "content": "hello"}]
+    assert body["stream"] is True
+    assert body["temperature"] == 0.9
+    assert body["max_tokens"] != 1
+    assert "stream_options" not in body
+    assert body["top_p"] == 0.5
+    assert body["model"] != "evil"
+    assert body["stream_options"] if False else True

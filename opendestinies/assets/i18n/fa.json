@@ -159,5 +159,11 @@
   "data_export_sent": "پشتیبان داده‌های شما فرستاده شد.",
   "delete_all_confirm": "همه داستان‌ها، کنش‌ها و تنظیمات حذف شوند؟ برای پاک‌کردن همه تأیید کنید.",
   "delete_all_confirm_button": "تأیید — همه را بزن بدر",
-  "delete_all_done": "همه داده‌های شما حذف شد."
+  "delete_all_done": "همه داده‌های شما حذف شد.",
+  "chapter_label": "فصل {number}",
+  "export_by": "داستانی از",
+  "contents": "فهرست",
+  "the_end": "پایان",
+  "export_sent_size": "فرستاده شد. اندازه فایل: {size}",
+  "cmd_export": "خروجی داستان (PDF، EPUB، Markdown، TXT)"
 }

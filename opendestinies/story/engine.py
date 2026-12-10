@@ -22,6 +22,7 @@ from opendestinies.story.context import (
     narrator_texts,
 )
 from opendestinies.story.models import (
+    MAX_CODEX_FACTS,
     ProviderModel,
     Story,
     StorySetup,
@@ -107,19 +108,31 @@ class StoryEngine:
 
         if generation.error is not None:
             return self._result(story, generation, persisted=False)
+        if not generation.section.prose.strip():
+            return self._result(
+                story,
+                replace(generation, error="provider returned no visible story section"),
+                persisted=False,
+            )
 
         meta = generation.section.meta
+        effective_synopsis = meta.synopsis
         state = replace(
             story,
-            synopsis=meta.synopsis,
+            synopsis=effective_synopsis,
             codex_json=codex_with_facts(meta.facts),
             turn_count=1,
             word_count=_word_count(generation.section.prose),
             updated_at=self._clock(),
         )
+        checkpoint_meta = meta.model_copy(update={"synopsis": effective_synopsis})
         await self._repository.commit_story(
             state,
-            (PendingTurn(TurnKind.OPENING, generation.section.prose, meta.model_dump_json()),),
+            (
+                PendingTurn(
+                    TurnKind.OPENING, generation.section.prose, checkpoint_meta.model_dump_json()
+                ),
+            ),
             create=True,
         )
         saved = await self._repository.recent_turns(state.id, 1)
@@ -144,6 +157,12 @@ class StoryEngine:
 
         if generation.error is not None:
             return self._result(story, generation, persisted=False)
+        if not generation.section.prose.strip():
+            return self._result(
+                story,
+                replace(generation, error="provider returned no visible story section"),
+                persisted=False,
+            )
         if generation.section.meta.status is MetaStatus.INVALID:
             return self._result(story, generation, persisted=False)
 
@@ -153,13 +172,11 @@ class StoryEngine:
             MetaStatus.ENDED: StoryStatus.ENDED,
             MetaStatus.GAME_OVER: StoryStatus.GAME_OVER,
         }.get(meta.status, StoryStatus.ACTIVE)
-        facts = list(facts_from_codex(story.codex_json))
-        for fact in meta.facts:
-            if fact not in facts:
-                facts.append(fact)
+        facts = _merged_facts(facts_from_codex(story.codex_json), meta.facts)
+        effective_synopsis = meta.synopsis or story.synopsis
         state = replace(
             story,
-            synopsis=meta.synopsis or story.synopsis,
+            synopsis=effective_synopsis,
             codex_json=codex_with_facts(facts),
             status=status,
             turn_count=story.turn_count + 1,
@@ -167,11 +184,14 @@ class StoryEngine:
             updated_at=now,
             ended_at=now if status.is_finished else None,
         )
+        checkpoint_meta = meta.model_copy(update={"synopsis": effective_synopsis})
         await self._repository.commit_story(
             state,
             (
                 PendingTurn(TurnKind.ACTION, action, None),
-                PendingTurn(TurnKind.NARRATOR, generation.section.prose, meta.model_dump_json()),
+                PendingTurn(
+                    TurnKind.NARRATOR, generation.section.prose, checkpoint_meta.model_dump_json()
+                ),
             ),
             create=False,
         )
@@ -181,7 +201,7 @@ class StoryEngine:
     async def undo(self, story: Story) -> Story:
         if story.status.is_finished:
             raise UndoUnavailableError("story is finished")
-        turns = await self._repository.recent_turns(story.id, self._config.context_turns * 2)
+        turns = await self._repository.all_turns(story.id)
         narrators = [turn for turn in turns if turn.kind in _NARRATOR_KINDS]
         if not narrators:
             raise UndoUnavailableError("story has no section to undo")
@@ -193,21 +213,16 @@ class StoryEngine:
 
         removed = [turn for turn in turns if turn.seq >= first_seq]
         remaining = [turn for turn in turns if turn.seq < first_seq]
-        previous = next(
-            (turn for turn in reversed(remaining) if turn.kind in _NARRATOR_KINDS),
-            None,
-        )
-        meta = meta_from_json(previous.meta_json) if previous is not None else DestinyMeta()
+        synopsis, codex_json = _rebuild_checkpoint(remaining)
+        removed_narrator = [turn for turn in removed if turn.kind in _NARRATOR_KINDS]
         state = replace(
             story,
-            synopsis=meta.synopsis,
-            codex_json=codex_with_facts(meta.facts) if previous is not None else empty_codex(),
+            synopsis=synopsis,
+            codex_json=codex_json,
             status=StoryStatus.ACTIVE,
             turn_count=max(0, story.turn_count - _narrator_count(removed)),
             word_count=max(
-                0,
-                story.word_count
-                - sum(_word_count(t.text) for t in removed if t.kind in _NARRATOR_KINDS),
+                0, story.word_count - sum(_word_count(t.text) for t in removed_narrator)
             ),
             updated_at=self._clock(),
             ended_at=None,
@@ -222,8 +237,8 @@ class StoryEngine:
         return state
 
     async def recap(self, story: Story) -> tuple[str, tuple[str, ...]]:
-        turns = await self._repository.recent_turns(story.id, 3)
-        return story.synopsis, narrator_texts(turns)
+        turns = await self._repository.recent_narrator(story.id, 3)
+        return story.synopsis, narrator_texts(turns, 3)
 
     def _planner(self, story: Story) -> ContextPlanner:
         return ContextPlanner(
@@ -297,6 +312,27 @@ class StoryEngine:
 
 def _narrator_count(turns: Sequence[Turn]) -> int:
     return sum(turn.kind in _NARRATOR_KINDS for turn in turns)
+
+
+def _merged_facts(existing: Sequence[str], new: Sequence[str]) -> list[str]:
+    merged = list(existing)
+    for fact in new:
+        if fact not in merged:
+            merged.append(fact)
+    return merged[-MAX_CODEX_FACTS:]
+
+
+def _rebuild_checkpoint(turns: Sequence[Turn]) -> tuple[str, str]:
+    """Replay remaining narrator checkpoints to restore synopsis + accumulated canon."""
+    synopsis = ""
+    facts: list[str] = []
+    for turn in turns:
+        if turn.kind not in _NARRATOR_KINDS:
+            continue
+        meta = meta_from_json(turn.meta_json)
+        synopsis = meta.synopsis or synopsis
+        facts = _merged_facts(facts, meta.facts)
+    return synopsis, codex_with_facts(facts)
 
 
 def _word_count(text: str) -> int:

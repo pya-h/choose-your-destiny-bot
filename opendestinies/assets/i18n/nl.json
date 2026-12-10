@@ -159,5 +159,11 @@
   "data_export_sent": "Je databackup is verstuurd.",
   "delete_all_confirm": "Alle verhalen, acties en voorkeuren verwijderen? Bevestig om alles te wissen.",
   "delete_all_confirm_button": "Bevestig — wis alles",
-  "delete_all_done": "Al je data is verwijderd."
+  "delete_all_done": "Al je data is verwijderd.",
+  "chapter_label": "Hoofdstuk {number}",
+  "export_by": "Een verhaal door",
+  "contents": "Inhoud",
+  "the_end": "Einde",
+  "export_sent_size": "Verstuurd. Bestandsgrootte: {size}",
+  "cmd_export": "Verhaal exporteren (PDF, EPUB, Markdown, TXT)"
 }

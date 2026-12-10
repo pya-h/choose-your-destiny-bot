@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 from collections.abc import AsyncGenerator, Iterator
 from typing import Protocol, cast
 
@@ -14,6 +13,7 @@ from opendestinies import __version__
 from opendestinies.config import ProviderSpec
 from opendestinies.llm.errors import (
     ProviderHTTPError,
+    ProviderRefusalError,
     ProviderStreamError,
     ProviderTimeoutError,
 )
@@ -69,33 +69,32 @@ class OpenAICompatibleClient:
         self, spec: ProviderSpec, model: str, request: ChatRequest
     ) -> AsyncGenerator[StreamEvent, None]:
         url = f"{spec.base_url.rstrip('/')}/chat/completions"
-        deadline = time.monotonic() + self._total_timeout
         received_text = False
         try:
-            async with self._client.stream(
-                "POST",
-                url,
-                json=_request_body(model, request, spec),
-                headers=_auth_headers(spec),
-            ) as response:
-                if response.status_code >= 400:
-                    raw = await response.aread()
-                    raise _http_error(spec.name, response, raw)
-                async for line in response.aiter_lines():
-                    if time.monotonic() > deadline:
-                        raise ProviderTimeoutError(
-                            spec.name,
-                            f"stream exceeded {self._total_timeout:.0f}s",
-                        )
-                    payload = _sse_data(line)
-                    if payload is None or not payload:
-                        continue
-                    if payload == _DONE:
-                        break
-                    for event in _parse_payload(spec.name, payload):
-                        if isinstance(event, TextDelta):
-                            received_text = True
-                        yield event
+            async with asyncio.timeout(self._total_timeout):
+                async with self._client.stream(
+                    "POST",
+                    url,
+                    json=_request_body(model, request, spec),
+                    headers=_auth_headers(spec),
+                ) as response:
+                    if response.status_code >= 400:
+                        raw = await response.aread()
+                        raise _http_error(spec.name, response, raw)
+                    async for line in response.aiter_lines():
+                        payload = _sse_data(line)
+                        if payload is None or not payload:
+                            continue
+                        if payload == _DONE:
+                            break
+                        for event in _parse_payload(spec.name, payload):
+                            if isinstance(event, TextDelta):
+                                received_text = True
+                            yield event
+        except TimeoutError as exc:
+            raise ProviderTimeoutError(
+                spec.name, f"stream exceeded {self._total_timeout:.0f}s"
+            ) from exc
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(spec.name, "request timed out") from exc
         except httpx.HTTPError as exc:
@@ -134,21 +133,33 @@ class OpenAICompatibleClient:
             raise ProviderStreamError(spec.name, f"probe failed: {exc}") from exc
 
 
+_CORE_FIELDS = frozenset(
+    {"model", "messages", "stream", "temperature", "max_tokens", "stream_options"}
+)
+
+
 def _request_body(model: str, request: ChatRequest, spec: ProviderSpec) -> dict[str, object]:
     body: dict[str, object] = {
-        "model": model,
-        "messages": [
-            {"role": message.role, "content": message.content} for message in request.messages
-        ],
-        "stream": True,
-        "temperature": request.temperature,
+        key: value for key, value in spec.extra_body.items() if key not in _CORE_FIELDS
     }
+    body.update(
+        {
+            "model": model,
+            "messages": [
+                {"role": message.role, "content": message.content} for message in request.messages
+            ],
+            "stream": True,
+            "temperature": request.temperature,
+        }
+    )
     if request.max_tokens is not None:
         body["max_tokens"] = request.max_tokens
+    else:
+        body.pop("max_tokens", None)
     if spec.include_usage:
         body["stream_options"] = {"include_usage": True}
-    for key, value in spec.extra_body.items():
-        body.setdefault(key, value)
+    else:
+        body.pop("stream_options", None)
     return body
 
 
@@ -205,12 +216,22 @@ def _parse_payload(provider: str, payload: str) -> Iterator[StreamEvent]:
     if document is None:
         raise ProviderStreamError(provider, "stream chunk is not a JSON object")
 
+    error = document.get("error")
+    if error is not None:
+        raise ProviderStreamError(provider, _stream_error_message(error))
+
     choices = _as_list(document.get("choices"))
     if choices:
         first = _as_mapping(choices[0])
         if first is not None:
+            refusal = first.get("refusal")
+            if isinstance(refusal, str) and refusal:
+                raise ProviderRefusalError(provider, refusal[:_MAX_ERROR_BODY])
             delta = _as_mapping(first.get("delta"))
             if delta is not None:
+                inner_refusal = delta.get("refusal")
+                if isinstance(inner_refusal, str) and inner_refusal:
+                    raise ProviderRefusalError(provider, inner_refusal[:_MAX_ERROR_BODY])
                 content = delta.get("content")
                 if isinstance(content, str) and content:
                     yield TextDelta(content)
@@ -224,6 +245,17 @@ def _parse_payload(provider: str, payload: str) -> Iterator[StreamEvent]:
                 total_tokens=_optional_int(usage.get("total_tokens")),
             )
         )
+
+
+def _stream_error_message(error: object) -> str:
+    if isinstance(error, str):
+        return error[:_MAX_ERROR_BODY]
+    mapping = _as_mapping(error)
+    if mapping is not None:
+        message = mapping.get("message")
+        if isinstance(message, str) and message:
+            return message[:_MAX_ERROR_BODY]
+    return str(error)[:_MAX_ERROR_BODY]
 
 
 def _as_mapping(value: object) -> dict[str, object] | None:

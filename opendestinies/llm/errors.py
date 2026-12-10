@@ -50,6 +50,10 @@ class ProviderStreamError(ProviderError):
     pass
 
 
+class ProviderRefusalError(ProviderStreamError):
+    """The provider refused the request; do not retry or fall back to other providers."""
+
+
 class AllProvidersFailedError(LlmError):
     def __init__(self, attempts: Sequence[str]) -> None:
         self.attempts = tuple(attempts)

@@ -29,6 +29,7 @@ _COMMAND_KEYS = (
     ("stats", "cmd_stats"),
     ("settings", "cmd_settings"),
     ("stop", "cmd_stop"),
+    ("export", "cmd_export"),
 )
 
 
@@ -42,6 +43,7 @@ async def start(
     state: FSMContext,
 ) -> None:
     if not user.onboarded:
+        await state.clear()
         prompt = translator_for(Language.EN).t("welcome_new")
         await message.answer(prompt, reply_markup=language_keyboard())
         return
@@ -52,6 +54,7 @@ async def start(
         await open_new_story(message, user, repository, translator, state)
         return
 
+    await state.clear()
     name = _display_name(message, user)
     await message.answer(
         translator.t("welcome_back", name=name),
@@ -60,7 +63,8 @@ async def start(
 
 
 @router.message(Command("language"))
-async def choose_language(message: Message, translator: Translator) -> None:
+async def choose_language(message: Message, translator: Translator, state: FSMContext) -> None:
+    await state.clear()
     await message.answer(translator.t("choose_language"), reply_markup=language_keyboard())
 
 
@@ -70,6 +74,7 @@ async def on_language(
     user: User,
     repository: Repository,
     bot: Bot,
+    state: FSMContext,
 ) -> None:
     parsed = decode(callback.data or "")
     if parsed is None or not parsed.part:
@@ -81,6 +86,7 @@ async def on_language(
         await callback.answer()
         return
 
+    await state.clear()
     await repository.set_language(user.user_id, language)
     tr = translator_for(language)
     await callback.answer(tr.t("language_set", language=language.native_name))

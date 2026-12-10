@@ -159,5 +159,11 @@
   "data_export_sent": "Ta sauvegarde a été envoyée.",
   "delete_all_confirm": "Supprimer toutes les histoires, actions et préférences ? Confirme pour tout effacer.",
   "delete_all_confirm_button": "Confirmer — tout effacer",
-  "delete_all_done": "Toutes tes données ont été supprimées."
+  "delete_all_done": "Toutes tes données ont été supprimées.",
+  "chapter_label": "Chapitre {number}",
+  "export_by": "Une histoire par",
+  "contents": "Sommaire",
+  "the_end": "Fin",
+  "export_sent_size": "Envoyé. Taille du fichier : {size}",
+  "cmd_export": "Exporter une histoire (PDF, EPUB, Markdown, TXT)"
 }

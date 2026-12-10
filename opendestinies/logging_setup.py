@@ -23,8 +23,8 @@ class LogFormat(StrEnum):
 
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    # telegram bot tokens look like 123456:AA...
-    (re.compile(r"(?<![A-Za-z0-9_-])\d{5,}:[A-Za-z0-9_-]{30,}"), "[redacted]"),
+    # telegram bot tokens, possibly "bot"-prefixed or in API URLs
+    (re.compile(r"\b(?:bot)?\d{5,}:[A-Za-z0-9_-]{30,}"), "[redacted]"),
     # bearer headers and key=value / "api_key": "..." in error bodies
     (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [redacted]"),
     (

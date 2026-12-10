@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, StateFilter
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from opendestinies.bot.callbacks import encode
@@ -172,45 +173,58 @@ async def _deliver(
             if isinstance(event, TextDelta):
                 await streaming.feed(event.text)
 
-        await streaming.start()
+        result: TurnResult | None = None
+        footer: str | None = None
         current = asyncio.current_task()
         if current is not None:
             _active[user_id] = current
-        result: TurnResult | None = None
         try:
+            await streaming.start()
             result = await run(sink)
+            if result.error is not None:
+                footer = translator.t("error_footer")
+            elif result.meta.status is MetaStatus.INVALID:
+                reason = result.meta.reason
+                footer = (
+                    translator.t("invalid_action")
+                    if reason in {None, "", "invalid_action"}
+                    else reason
+                )
+            else:
+                footer_parts: list[str] = []
+                if result.answering_model is not None:
+                    footer_parts.append(
+                        translator.t("answering_model", model=str(result.answering_model))
+                    )
+                if result.fallback_from is not None:
+                    footer_parts.append(
+                        translator.t("fallback_from", model=str(result.fallback_from))
+                    )
+                footer = " ".join(footer_parts) or None
         except asyncio.CancelledError:
-            await streaming.finalize(footer=translator.t("error_footer"))
+            footer = translator.t("error_footer")
             raise
         except Exception:
             logger.exception(
                 "generation failed", extra={"event": "generation_error", "user_id": user_id}
             )
-            await streaming.finalize(footer=translator.t("error_footer"))
+            footer = translator.t("error_footer")
             raise
         finally:
             _active.pop(user_id, None)
+            await _finalize_quiet(streaming, footer)
 
         if result.error is not None:
-            await streaming.finalize(footer=translator.t("error_footer"))
             await message.answer(
                 translator.t("what_do_you_do"), reply_markup=turn_keyboard(translator)
             )
             return result
 
         if result.meta.status is MetaStatus.INVALID:
-            await streaming.finalize(footer=result.meta.reason or translator.t("invalid_action"))
             await message.answer(
                 translator.t("what_do_you_do"), reply_markup=turn_keyboard(translator)
             )
             return result
-
-        footer_parts: list[str] = []
-        if result.answering_model is not None:
-            footer_parts.append(translator.t("answering_model", model=str(result.answering_model)))
-        if result.fallback_from is not None:
-            footer_parts.append(translator.t("fallback_from", model=str(result.fallback_from)))
-        await streaming.finalize(footer=" ".join(footer_parts) or None)
 
         if result.finished:
             await message.answer(
@@ -222,6 +236,16 @@ async def _deliver(
                 translator.t("what_do_you_do"), reply_markup=turn_keyboard(translator)
             )
         return result
+
+
+async def _finalize_quiet(streaming: StreamingMessage, footer: str | None) -> None:
+    """Finalize in `finally`; never let a rendering error mask the original outcome."""
+    try:
+        await asyncio.shield(streaming.finalize(footer=footer))
+    except asyncio.CancelledError:
+        return  # shield keeps the inner render running; re-raise original cancellation
+    except Exception:
+        logger.exception("failed to finalize streaming", extra={"event": "finalize_error"})
 
 
 @router.message(StateFilter(None), F.text, ~F.text.startswith("/"))
@@ -330,7 +354,8 @@ async def on_suggest(callback: CallbackQuery, translator: Translator) -> None:
 
 
 @router.message(Command("stop"))
-async def cmd_stop(message: Message, translator: Translator) -> None:
+async def cmd_stop(message: Message, translator: Translator, state: FSMContext) -> None:
+    await state.clear()
     await message.answer(translator.t("end_confirm"), reply_markup=end_confirm_keyboard(translator))
 
 

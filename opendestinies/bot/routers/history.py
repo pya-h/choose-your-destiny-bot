@@ -10,6 +10,7 @@ from typing import cast
 
 from aiogram import F, Router
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from opendestinies.bot.callbacks import decode, encode
@@ -275,7 +276,12 @@ async def on_story(
     elif action == "read":
         await _read_full(target, translator, user, repository, story_id)
     elif action == "export":
-        await target.answer(translator.t("coming_soon"))  # Phase 11 implements per-story export
+        from opendestinies.bot.routers.export import export_keyboard
+
+        await target.answer(
+            translator.t("settings_export_format"),
+            reply_markup=export_keyboard(translator, story_id),
+        )
     elif action == "delete":
         await target.answer(
             translator.t("delete_confirm"),
@@ -307,8 +313,9 @@ async def on_story(
 
 @router.message(Command("stats"))
 async def cmd_stats(
-    message: Message, translator: Translator, user: User, repository: Repository
+    message: Message, translator: Translator, user: User, repository: Repository, state: FSMContext
 ) -> None:
+    await state.clear()
     await _stats(message, translator, user, repository)
 
 

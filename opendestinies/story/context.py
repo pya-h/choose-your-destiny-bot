@@ -14,10 +14,9 @@ from opendestinies.llm.parser import DestinyMeta
 from opendestinies.llm.prompts import build_opening_messages, build_turn_messages
 from opendestinies.llm.tokens import estimate_tokens
 from opendestinies.llm.types import ChatRequest
-from opendestinies.story.models import Story, Turn, TurnKind
+from opendestinies.story.models import MAX_CODEX_FACTS, Story, Turn, TurnKind
 
 _TURN_OVERHEAD_TOKENS = 16
-_MAX_CODEX_FACTS = 50  # total canon facts retained; per-turn new facts are capped at five
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +68,7 @@ def empty_codex() -> str:
 
 
 def codex_with_facts(facts: Sequence[str]) -> str:
-    cleaned = [fact.strip()[:200] for fact in facts if fact.strip()][:_MAX_CODEX_FACTS]
+    cleaned = [fact.strip()[:200] for fact in facts if fact.strip()][:MAX_CODEX_FACTS]
     return json.dumps({"facts": cleaned}, ensure_ascii=False)
 
 

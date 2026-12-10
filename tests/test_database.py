@@ -255,3 +255,59 @@ async def test_hot_queries_use_their_indexes(database: Database) -> None:
 
     assert "idx_stories_user_updated" in " ".join(str(row["detail"]) for row in active_plan)
     assert "idx_turns_story_seq" in " ".join(str(row["detail"]) for row in context_plan)
+
+
+async def test_commit_story_wrong_user_rolls_back(repository: Repository) -> None:
+    from dataclasses import replace
+
+    from opendestinies.db.repository import PendingTurn, StoryNotFoundError
+
+    story = make_story("s1", user_id=1)
+    await repository.upsert_user(1, None, None, NOW)
+    await repository.upsert_user(2, None, None, NOW)
+    await repository.commit_story(
+        story, (PendingTurn(TurnKind.OPENING, "hello", None),), create=True
+    )
+
+    intruder = replace(story, user_id=2, synopsis="hijack")
+    with pytest.raises(StoryNotFoundError):
+        await repository.commit_story(
+            intruder, (PendingTurn(TurnKind.NARRATOR, "x", None),), create=False
+        )
+    original = await repository.get_story(1, "s1")
+    assert original is not None
+    assert original.synopsis != "hijack"
+    assert len(await repository.recent_turns("s1", 10)) == 1
+
+
+async def test_undo_from_missing_story_cannot_touch_other_story_turns(
+    repository: Repository,
+) -> None:
+    from dataclasses import replace
+
+    from opendestinies.db.repository import PendingTurn, StoryNotFoundError
+
+    story = make_story("s1", user_id=1)
+    await repository.upsert_user(1, None, None, NOW)
+    await repository.upsert_user(2, None, None, NOW)
+    await repository.commit_story(
+        story, (PendingTurn(TurnKind.OPENING, "hello", None),), create=True
+    )
+
+    wrong = replace(story, id="s1", user_id=2, synopsis="x")
+    with pytest.raises(StoryNotFoundError):
+        await repository.undo_from(wrong, 1)
+    assert len(await repository.recent_turns("s1", 10)) == 1
+
+
+async def test_commit_story_missing_story_creates_no_turns(repository: Repository) -> None:
+    from opendestinies.db.repository import PendingTurn, StoryNotFoundError
+
+    story = make_story("ghost", user_id=1)
+    await repository.upsert_user(1, None, None, NOW)
+
+    with pytest.raises(StoryNotFoundError):
+        await repository.commit_story(
+            story, (PendingTurn(TurnKind.NARRATOR, "x", None),), create=False
+        )
+    assert await repository.recent_turns("ghost", 10) == ()

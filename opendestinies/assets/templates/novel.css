@@ -1,0 +1,75 @@
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("Vazirmatn-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("Vazirmatn-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+}
+@font-face {
+  font-family: "Literata";
+  src: local("Literata"), local("FreeSerif"), local("Georgia");
+}
+
+@page {
+  size: 6in 9in;
+  margin: 0.75in 0.65in 0.75in 0.65in;
+  @top-center { content: string(chapter-title); font-size: 9pt; color: #555; }
+  @bottom-center { content: counter(page); font-size: 9pt; color: #555; }
+}
+
+html { font-family: "Literata", Georgia, "FreeSerif", serif; font-size: 11pt; line-height: 1.45; color: #111; }
+html.rtl, html.rtl body { direction: rtl; text-align: right; }
+html.rtl { font-family: "Vazirmatn", "FreeSerif", sans-serif; }
+
+body { margin: 0; }
+
+.cover { page: cover; text-align: center; margin-top: 2.2in; break-after: page; }
+.cover h1 { font-size: 28pt; margin-bottom: 0.4em; }
+.cover .genre { font-size: 13pt; color: #444; letter-spacing: 0.04em; }
+.cover .author { margin-top: 1.5em; font-size: 12pt; color: #333; }
+@page cover { @top-center { content: none; } @bottom-center { content: none; } }
+
+.title-page { break-after: page; }
+.toc { break-after: page; }
+.toc h1 { font-size: 18pt; margin-bottom: 0.6em; }
+.toc ol { padding-inline-start: 1.4em; }
+.toc li { margin: 0.25em 0; }
+.toc a { color: #111; text-decoration: none; }
+.toc .chapter-number { color: #555; margin-inline-end: 0.4em; }
+
+.chapter { break-before: page; }
+.chapter h1 { font-size: 17pt; margin: 0 0 1.2em; string-set: chapter-title content(); }
+.chapter.first { break-before: page; }
+
+p { margin: 0 0 0.75em; text-indent: 0; }
+p + p { text-indent: 1.2em; margin-top: 0; }
+
+/* drop cap on the first paragraph of each chapter */
+.chapter > p:first-of-type::first-letter {
+  font-size: 3.2em;
+  float: inline-start;
+  line-height: 0.85;
+  margin-inline-end: 0.06em;
+  padding-top: 0.05em;
+}
+html.rtl .chapter > p:first-of-type::first-letter { float: right; }
+
+.scene-break {
+  text-align: center;
+  margin: 1em 0;
+  letter-spacing: 0.3em;
+  color: #555;
+  break-before: avoid;
+  break-after: avoid;
+}
+
+.back-matter { break-before: page; }
+.back-matter h1 { font-size: 17pt; }
+.stats { margin-top: 1.5em; }
+.stats dt { font-weight: 700; margin-top: 0.4em; }
+.stats dd { margin: 0; }

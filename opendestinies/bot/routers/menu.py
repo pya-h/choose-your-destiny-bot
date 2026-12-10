@@ -36,12 +36,14 @@ async def cmd_continue(
 
 
 @router.message(Command("help"))
-async def cmd_help(message: Message, translator: Translator) -> None:
+async def cmd_help(message: Message, translator: Translator, state: FSMContext) -> None:
+    await state.clear()
     await message.answer(translator.t("help_text"), reply_markup=back_to_menu(translator))
 
 
 @router.message(Command("about"))
-async def cmd_about(message: Message, translator: Translator) -> None:
+async def cmd_about(message: Message, translator: Translator, state: FSMContext) -> None:
+    await state.clear()
     await message.answer(translator.t("about_text"), reply_markup=back_to_menu(translator))
 
 
@@ -86,8 +88,8 @@ async def _continue(
     if story is None:
         await target.answer(translator.t("no_active_story"), reply_markup=main_menu(translator))
         return
-    turns = await repository.recent_turns(story.id, 3)
-    beats = narrator_texts(turns)
+    turns = await repository.recent_narrator(story.id, 3)
+    beats = narrator_texts(turns, 3)
     lines = [translator.t("recap_title"), story.title]
     if story.synopsis:
         lines.append(translator.t("recap_synopsis", synopsis=story.synopsis))
