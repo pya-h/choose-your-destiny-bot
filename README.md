@@ -86,8 +86,9 @@ important ones; `.env.example` documents every variable:
 | `CONTEXT_TURNS` | `8` | Recent turns sent verbatim to the model |
 | `MAX_OUTPUT_TOKENS` | `600` | Output reservation per turn |
 | `STREAM_MIN_CHARS` / `STREAM_INTERVAL_SECONDS` | `48` / `1.2` | Streaming edit cadence |
-| `LLM_MAX_ATTEMPTS` / `LLM_*_TIMEOUT_SECONDS` | see `.env.example` | Retries and timeouts |
-| `HEALTH_CACHE_SECONDS` | `600` | How long a health probe result is reused |
+| `LLM_MAX_ATTEMPTS` / `LLM_*_TIMEOUT_SECONDS` | see `.env.example` | Retries, backoff and timeouts |
+| `HEALTH_CACHE_SECONDS` / `HEALTH_PROBE_TIMEOUT_SECONDS` | `600` / `10` | Health probe cache and timeout |
+| `DROP_PENDING_UPDATES` | `false` | Drop queued updates on startup |
 | `LLM_EXTRA_BODY_JSON` / `LLM_LIMITS_JSON` | empty | Per-provider request fields / limits overrides |
 
 ## Providers
