@@ -311,6 +311,48 @@ class Repository:
             "DELETE FROM turns WHERE story_id = ? AND seq >= ?", (story_id, seq)
         )
 
+    async def repair_orphan_actions(self) -> int:
+        """Remove action turns left without their narrator and recount counters."""
+        async with self._db.transaction() as connection:
+            cursor = await connection.execute(
+                """
+                SELECT id, story_id FROM turns
+                WHERE kind = 'action'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM turns AS narrator
+                    WHERE narrator.story_id = turns.story_id
+                      AND narrator.seq = turns.seq + 1
+                      AND narrator.kind = 'narrator'
+                  )
+                """
+            )
+            orphans = list(await cursor.fetchall())
+            await cursor.close()
+            if not orphans:
+                return 0
+            for orphan in orphans:
+                await connection.execute("DELETE FROM turns WHERE id = ?", (orphan["id"],))
+            affected = {orphan["story_id"] for orphan in orphans}
+        for story_id in affected:
+            await self.recompute_counters(story_id)
+        return len(orphans)
+
+    async def recompute_counters(self, story_id: str) -> None:
+        rows_ = await self._db.fetch_all(
+            """
+            SELECT kind, text FROM turns
+            WHERE story_id = ? AND kind IN ('narrator', 'opening')
+            ORDER BY seq
+            """,
+            (story_id,),
+        )
+        turn_count = len(rows_)
+        word_count = sum(len(rows.text(row, "text").split()) for row in rows_)
+        await self._db.execute(
+            "UPDATE stories SET turn_count = ?, word_count = ? WHERE id = ?",
+            (turn_count, word_count, story_id),
+        )
+
     async def unlock_achievement(self, user_id: int, key: str, now: datetime) -> bool:
         inserted = await self._db.execute(
             """

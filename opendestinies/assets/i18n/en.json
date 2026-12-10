@@ -84,5 +84,15 @@
   "btn_confirm_end": "End story",
   "story_ended": "The story is over. Start a new one any time.",
   "error_footer": "Something went wrong; your last action was not saved. The story is still here.",
-  "cmd_stop": "Stop the current story"
+  "cmd_stop": "Stop the current story",
+  "end_title": "The End — {title}",
+  "end_title_game_over": "Game Over — {title}",
+  "end_title_abandoned": "Story ended — {title}",
+  "end_synopsis": "Synopsis: {synopsis}",
+  "end_reason": "Why it ended: {reason}",
+  "end_stats": "{genre} · {turns} turns · {words} words",
+  "btn_export_pdf": "Export PDF",
+  "btn_export_epub": "Export EPUB",
+  "btn_read": "Read",
+  "cmd_continue": "Resume your current story"
 }

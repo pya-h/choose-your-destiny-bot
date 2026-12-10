@@ -84,5 +84,15 @@
   "btn_confirm_end": "Terminer",
   "story_ended": "L'histoire est finie. Recommence quand tu veux.",
   "error_footer": "Une erreur est survenue ; ta dernière action n'a pas été sauvegardée. L'histoire est toujours là.",
-  "cmd_stop": "Arrêter l'histoire en cours"
+  "cmd_stop": "Arrêter l'histoire en cours",
+  "end_title": "Fin — {title}",
+  "end_title_game_over": "Game Over — {title}",
+  "end_title_abandoned": "Histoire terminée — {title}",
+  "end_synopsis": "Synopsis : {synopsis}",
+  "end_reason": "Pourquoi ça s'est fini : {reason}",
+  "end_stats": "{genre} · {turns} tours · {words} mots",
+  "btn_export_pdf": "Exporter PDF",
+  "btn_export_epub": "Exporter EPUB",
+  "btn_read": "Lire",
+  "cmd_continue": "Reprendre l'histoire en cours"
 }

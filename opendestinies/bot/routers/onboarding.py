@@ -22,6 +22,7 @@ LANG_CALLBACKS = F.data.startswith("1.lang.")
 _COMMAND_KEYS = (
     ("start", "cmd_start"),
     ("menu", "cmd_menu"),
+    ("continue", "cmd_continue"),
     ("help", "cmd_help"),
     ("about", "cmd_about"),
     ("language", "cmd_language"),

@@ -14,6 +14,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from opendestinies.bot.callbacks import encode
 from opendestinies.bot.i18n import Translator
+from opendestinies.bot.routers.endings import ending_keyboard, render_ending
 from opendestinies.bot.streaming import AiogramTransport, StreamingMessage
 from opendestinies.db.repository import Repository
 from opendestinies.llm.parser import MetaStatus
@@ -210,7 +211,16 @@ async def _deliver(
         if result.fallback_from is not None:
             footer_parts.append(translator.t("fallback_from", model=str(result.fallback_from)))
         await streaming.finalize(footer=" ".join(footer_parts) or None)
-        await message.answer(translator.t("what_do_you_do"), reply_markup=turn_keyboard(translator))
+
+        if result.finished:
+            await message.answer(
+                render_ending(translator, result.story, result.meta.reason),
+                reply_markup=ending_keyboard(translator),
+            )
+        else:
+            await message.answer(
+                translator.t("what_do_you_do"), reply_markup=turn_keyboard(translator)
+            )
         return result
 
 
@@ -358,8 +368,11 @@ async def on_end_confirm(
     if story.status.is_finished:
         await target.answer(translator.t("story_finished"))
         return
-    await engine.end_story(story)
-    await target.answer(translator.t("story_ended"))
+    ended = await engine.end_story(story)
+    await target.answer(
+        render_ending(translator, ended),
+        reply_markup=ending_keyboard(translator),
+    )
 
 
 @router.callback_query(F.data == encode("cancel"))

@@ -84,5 +84,15 @@
   "btn_confirm_end": "پایان داستان",
   "story_ended": "داستان تمام شد. هر وقت خواستی تازه‌ای شروع کن.",
   "error_footer": "مشکلی پیش آمد؛ کنش آخر ذخیره نشد. داستان هنوز اینجاست.",
-  "cmd_stop": "پایان دادن به داستان جاری"
+  "cmd_stop": "پایان دادن به داستان جاری",
+  "end_title": "پایان — {title}",
+  "end_title_game_over": "باخت — {title}",
+  "end_title_abandoned": "داستان پایان یافت — {title}",
+  "end_synopsis": "خلاصه: {synopsis}",
+  "end_reason": "دلیل پایان: {reason}",
+  "end_stats": "{genre} · {turns} نوبت · {words} کلمه",
+  "btn_export_pdf": "خروجی PDF",
+  "btn_export_epub": "خروجی EPUB",
+  "btn_read": "خواندن",
+  "cmd_continue": "ادامه داستان جاری"
 }

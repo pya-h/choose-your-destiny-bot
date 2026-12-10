@@ -11,6 +11,7 @@ from opendestinies.bot.callbacks import decode
 from opendestinies.bot.i18n import Translator
 from opendestinies.bot.keyboards import back_to_menu, main_menu
 from opendestinies.db.repository import Repository
+from opendestinies.story.context import narrator_texts
 from opendestinies.story.models import User
 
 router = Router(name="menu")
@@ -25,6 +26,13 @@ async def render_menu(target: Message, translator: Translator) -> None:
 @router.message(Command("menu"))
 async def cmd_menu(message: Message, translator: Translator) -> None:
     await render_menu(message, translator)
+
+
+@router.message(Command("continue"))
+async def cmd_continue(
+    message: Message, translator: Translator, user: User, repository: Repository
+) -> None:
+    await _continue(message, translator, user, repository)
 
 
 @router.message(Command("help"))
@@ -80,7 +88,12 @@ async def _continue(
 ) -> None:
     story = await repository.get_active_story(user.user_id)
     if story is None:
-        await target.answer(translator.t("no_active_story"))
+        await target.answer(translator.t("no_active_story"), reply_markup=main_menu(translator))
         return
-    recap = "\n\n".join(part for part in (story.title, story.synopsis) if part)
-    await target.answer(recap, reply_markup=back_to_menu(translator))
+    turns = await repository.recent_turns(story.id, 3)
+    beats = narrator_texts(turns)
+    lines = [translator.t("recap_title"), story.title]
+    if story.synopsis:
+        lines.append(translator.t("recap_synopsis", synopsis=story.synopsis))
+    lines.extend(beats)
+    await target.answer("\n\n".join(lines), reply_markup=main_menu(translator))

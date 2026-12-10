@@ -7,7 +7,7 @@ import logging
 from aiogram import Bot, Dispatcher
 
 from opendestinies.bot.middlewares import ErrorBoundaryMiddleware, UserMiddleware
-from opendestinies.bot.routers import menu, onboarding, play, story_setup
+from opendestinies.bot.routers import endings, menu, onboarding, play, story_setup
 from opendestinies.config import ConfigurationError, Settings, build_model_registry
 from opendestinies.db.connection import Database
 from opendestinies.db.migrations import apply_migrations
@@ -29,6 +29,7 @@ async def run_bot(settings: Settings | None = None) -> None:
     database = await Database.open(settings.database_path)
     await apply_migrations(database)
     repository = Repository(database)
+    await repository.repair_orphan_actions()
 
     registry = build_model_registry(settings)
     llm_router, llm_client = build_router(settings, registry=registry)
@@ -70,5 +71,6 @@ def build_dispatcher(repository: Repository, engine: StoryEngine) -> Dispatcher:
     dispatcher.include_router(onboarding.router)
     dispatcher.include_router(story_setup.router)
     dispatcher.include_router(play.router)
+    dispatcher.include_router(endings.router)
     dispatcher.include_router(menu.router)
     return dispatcher

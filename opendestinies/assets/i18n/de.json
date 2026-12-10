@@ -84,5 +84,15 @@
   "btn_confirm_end": "Beenden",
   "story_ended": "Die Geschichte ist vorbei. Starte jederzeit eine neue.",
   "error_footer": "Etwas ist schiefgelaufen; deine letzte Handlung wurde nicht gespeichert. Die Geschichte ist noch da.",
-  "cmd_stop": "Aktuelle Geschichte stoppen"
+  "cmd_stop": "Aktuelle Geschichte stoppen",
+  "end_title": "Ende — {title}",
+  "end_title_game_over": "Game Over — {title}",
+  "end_title_abandoned": "Geschichte beendet — {title}",
+  "end_synopsis": "Zusammenfassung: {synopsis}",
+  "end_reason": "Warum es endete: {reason}",
+  "end_stats": "{genre} · {turns} Züge · {words} Wörter",
+  "btn_export_pdf": "PDF exportieren",
+  "btn_export_epub": "EPUB exportieren",
+  "btn_read": "Lesen",
+  "cmd_continue": "Aktuelle Geschichte fortsetzen"
 }

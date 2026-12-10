@@ -84,5 +84,15 @@
   "btn_confirm_end": "Verhaal einde",
   "story_ended": "Het verhaal is voorbij. Begin wanneer je wilt opnieuw.",
   "error_footer": "Er ging iets mis; je laatste actie is niet opgeslagen. Het verhaal is er nog.",
-  "cmd_stop": "Stop het huidige verhaal"
+  "cmd_stop": "Stop het huidige verhaal",
+  "end_title": "Einde — {title}",
+  "end_title_game_over": "Game Over — {title}",
+  "end_title_abandoned": "Verhaal beëindigd — {title}",
+  "end_synopsis": "Samenvatting: {synopsis}",
+  "end_reason": "Waarom het eindigde: {reason}",
+  "end_stats": "{genre} · {turns} beurten · {words} woorden",
+  "btn_export_pdf": "PDF exporteren",
+  "btn_export_epub": "EPUB exporteren",
+  "btn_read": "Lezen",
+  "cmd_continue": "Hervat je huidige verhaal"
 }

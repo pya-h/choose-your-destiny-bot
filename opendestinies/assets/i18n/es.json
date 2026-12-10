@@ -84,5 +84,15 @@
   "btn_confirm_end": "Terminar",
   "story_ended": "La historia terminó. Empieza otra cuando quieras.",
   "error_footer": "Algo salió mal; tu última acción no se guardó. La historia sigue aquí.",
-  "cmd_stop": "Detener la historia actual"
+  "cmd_stop": "Detener la historia actual",
+  "end_title": "Fin — {title}",
+  "end_title_game_over": "Fin del juego — {title}",
+  "end_title_abandoned": "Historia terminada — {title}",
+  "end_synopsis": "Sinopsis: {synopsis}",
+  "end_reason": "Por qué terminó: {reason}",
+  "end_stats": "{genre} · {turns} turnos · {words} palabras",
+  "btn_export_pdf": "Exportar PDF",
+  "btn_export_epub": "Exportar EPUB",
+  "btn_read": "Leer",
+  "cmd_continue": "Reanudar tu historia actual"
 }
