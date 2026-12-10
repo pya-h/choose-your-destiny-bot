@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import cast
+
+import pytest
+from aiogram import Bot
+
+from opendestinies.bot.callbacks import encode
+from opendestinies.bot.i18n import translator_for
+from opendestinies.bot.routers import play
+from opendestinies.bot.streaming import render_chunks
+from opendestinies.db.repository import Repository
+from opendestinies.llm.errors import ProviderStreamError
+from opendestinies.llm.parser import DestinyMeta, MetaStatus
+from opendestinies.llm.types import TextDelta
+from opendestinies.story.engine import EngineConfig, StoryEngine, TurnResult
+from opendestinies.story.models import (
+    POV,
+    Difficulty,
+    Language,
+    ProviderModel,
+    SectionLength,
+    Story,
+    StoryStatus,
+    Tone,
+    User,
+    UserPreferences,
+)
+from tests.bot_support import make_callback, make_message
+
+TR = translator_for(Language.EN)
+
+NOW = datetime(2026, 1, 1, 12, tzinfo=UTC)
+
+
+def _story(story_id: str = "s1", user_id: int = 1) -> Story:
+    return Story(
+        id=story_id,
+        user_id=user_id,
+        title="Test",
+        genre="mystery",
+        seed=None,
+        protagonist=None,
+        language=Language.EN,
+        pov=POV.THIRD,
+        tone=Tone.BALANCED,
+        difficulty=Difficulty.BALANCED,
+        section_length=SectionLength.SHORT,
+        status=StoryStatus.ACTIVE,
+        synopsis="",
+        codex_json='{"facts": []}',
+        cover_seed=1,
+        turn_count=1,
+        word_count=10,
+        created_at=NOW,
+        updated_at=NOW,
+        ended_at=None,
+    )
+
+
+def _result(status: MetaStatus = MetaStatus.ONGOING, persisted: bool = True) -> TurnResult:
+    return TurnResult(
+        story=_story(),
+        prose="Hello world",
+        meta=DestinyMeta(status=status),
+        turn=None,
+        answering_model=ProviderModel("fake", "scripted"),
+        fallback_from=ProviderModel("gemini", "x"),
+        persisted=persisted,
+        error=None,
+    )
+
+
+def _user() -> User:
+    return User(
+        user_id=1,
+        username="p",
+        first_name="P",
+        preferences=UserPreferences(language=Language.EN),
+        created_at=NOW,
+        last_seen_at=NOW,
+    )
+
+
+class FakeTransport:
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.edits: list[str] = []
+        self.typing_count = 0
+        self._next_id = 1
+
+    async def send_text(self, chat_id: int, text: str) -> int:
+        self.sent.append(text)
+        self._next_id += 1
+        return self._next_id - 1
+
+    async def edit_text(self, chat_id: int, message_id: int, text: str) -> None:
+        self.edits.append(text)
+
+    async def send_typing(self, chat_id: int) -> None:
+        self.typing_count += 1
+
+
+def _patch_transport(monkeypatch: pytest.MonkeyPatch, transport: FakeTransport) -> None:
+    def factory(bot: Bot) -> FakeTransport:
+        _ = bot
+        return transport
+
+    monkeypatch.setattr(play, "AiogramTransport", factory)
+
+
+async def test_deliver_streams_and_renders_answering_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport = FakeTransport()
+    _patch_transport(monkeypatch, transport)
+    message, sent = make_message()
+
+    async def run(sink: object) -> TurnResult:
+        await sink(TextDelta("Hello "))  # type: ignore[operator]
+        await sink(TextDelta("world"))  # type: ignore[operator]
+        return _result()
+
+    result = await play._deliver(  # pyright: ignore[reportPrivateUsage]
+        message,
+        run,  # type: ignore[arg-type]
+        translator=TR,
+        lock=asyncio.Lock(),
+        bot=cast("Bot", object()),
+        user_id=1,
+    )
+
+    assert result is not None
+    footer = (
+        f"{TR.t('answering_model', model='fake:scripted')}"
+        f" {TR.t('fallback_from', model='gemini:x')}"
+    )
+    expected = render_chunks(f"Hello world\n\n{footer}", cursor=False)
+    assert transport.edits[-1] == expected[-1]
+    assert any("What do you do?" in item["text"] for item in sent)
+
+
+async def test_deliver_invalid_shows_warning_and_does_not_claim_persisted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = FakeTransport()
+    _patch_transport(monkeypatch, transport)
+    message, _sent = make_message()
+
+    async def run(sink: object) -> TurnResult:
+        await sink(TextDelta("That action cannot happen."))  # type: ignore[operator]
+        return _result(status=MetaStatus.INVALID, persisted=False)
+
+    await play._deliver(  # pyright: ignore[reportPrivateUsage]
+        message,
+        run,  # type: ignore[arg-type]
+        translator=TR,
+        lock=asyncio.Lock(),
+        bot=cast("Bot", object()),
+        user_id=1,
+    )
+
+    rendered = render_chunks(
+        "That action cannot happen.\n\n" + TR.t("invalid_action"), cursor=False
+    )
+    assert transport.edits[-1] == rendered[-1]
+    assert not any("Narrated by" in edit for edit in transport.edits)
+
+
+async def test_deliver_mid_stream_error_still_finalizes(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport = FakeTransport()
+    _patch_transport(monkeypatch, transport)
+    message, _sent = make_message()
+
+    async def run(sink: object) -> TurnResult:
+        await sink(TextDelta("Partial"))  # type: ignore[operator]
+        raise ProviderStreamError("fake", "dropped")
+
+    with pytest.raises(ProviderStreamError):
+        await play._deliver(  # pyright: ignore[reportPrivateUsage]
+            message,
+            run,  # type: ignore[arg-type]
+            translator=TR,
+            lock=asyncio.Lock(),
+            bot=cast("Bot", object()),
+            user_id=1,
+        )
+
+    rendered = render_chunks("Partial\n\n" + TR.t("error_footer"), cursor=False)
+    assert transport.edits[-1] == rendered[-1]
+
+
+async def test_deliver_reports_provider_error_without_persistence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = FakeTransport()
+    _patch_transport(monkeypatch, transport)
+    message, _sent = make_message()
+
+    async def run(sink: object) -> TurnResult:
+        await sink(TextDelta("Partial"))  # type: ignore[operator]
+        return replace(_result(persisted=False), error="x")
+
+    result = await play._deliver(  # pyright: ignore[reportPrivateUsage]
+        message,
+        run,  # type: ignore[arg-type]
+        translator=TR,
+        lock=asyncio.Lock(),
+        bot=cast("Bot", object()),
+        user_id=1,
+    )
+    assert result is not None
+    assert result.error == "x"
+    rendered = render_chunks("Partial\n\n" + TR.t("error_footer"), cursor=False)
+    assert transport.edits[-1] == rendered[-1]
+
+
+async def test_second_action_while_locked_answers_still_writing() -> None:
+    message, sent = make_message()
+    lock = asyncio.Lock()
+    async with lock:
+        result = await play._deliver(  # pyright: ignore[reportPrivateUsage]
+            message,
+            run=None,  # type: ignore[arg-type]
+            translator=TR,
+            lock=lock,
+            bot=cast("Bot", object()),
+            user_id=1,
+        )
+    assert result is None
+    assert sent[-1]["text"] == TR.t("still_writing")
+
+
+async def test_on_action_rejects_empty_and_oversized_input(repository: Repository) -> None:
+    user = _user()
+    await repository.upsert_user(1, "p", "P", NOW)
+
+    empty, sent_empty = make_message("   ")
+    await play.on_action(
+        empty,
+        TR,
+        user,
+        repository,
+        asyncio.Lock(),
+        cast("StoryEngine", object()),
+        cast("Bot", object()),
+    )
+    assert sent_empty == []  # silently ignored
+
+    long_message, sent_long = make_message("x" * (play.MAX_ACTION_LENGTH + 1))
+    await play.on_action(
+        long_message,
+        TR,
+        user,
+        repository,
+        asyncio.Lock(),
+        cast("StoryEngine", object()),
+        cast("Bot", object()),
+    )
+    assert any(str(play.MAX_ACTION_LENGTH) in item["text"] for item in sent_long)
+
+
+async def test_end_story_requires_confirmation_then_abandons(repository: Repository) -> None:
+    user = _user()
+    await repository.upsert_user(1, "p", "P", NOW)
+    await repository.create_story(_story())
+
+    engine = StoryEngine(repository, cast("object", None), EngineConfig(context_tokens=1000))  # type: ignore[arg-type]
+    message, _sent = make_message()
+
+    # ask for confirmation first
+    confirm_prompt_cb, _ = make_callback(encode("turn", "end"), message=message)
+    await play.on_end(confirm_prompt_cb, TR)
+    # nothing changed yet
+    story = await repository.get_story(1, "s1")
+    assert story is not None
+    assert story.status is StoryStatus.ACTIVE
+
+    confirm_cb, _ = make_callback(encode("turn", "end_confirm"), message=message, user_id=1)
+    await play.on_end_confirm(confirm_cb, TR, user, repository, engine)
+
+    story = await repository.get_story(1, "s1")
+    assert story is not None
+    assert story.status is StoryStatus.ABANDONED
+    assert story.ended_at is not None

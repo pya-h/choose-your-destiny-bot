@@ -29,7 +29,7 @@ _COMMAND_KEYS = (
 )
 
 
-@router.message(CommandStart(deep_link=True))
+@router.message(CommandStart())
 async def start(
     message: Message,
     user: User,

@@ -9,6 +9,7 @@ from typing import Any
 
 from aiogram import BaseMiddleware
 from aiogram.types import CallbackQuery, Message, TelegramObject
+from aiogram.types import User as TelegramUser
 
 from opendestinies.bot.i18n import translator_for
 from opendestinies.db.repository import Repository
@@ -28,13 +29,12 @@ class UserMiddleware(BaseMiddleware):
         self._locks: dict[int, asyncio.Lock] = {}
 
     async def __call__(self, handler: Handler, event: TelegramObject, data: dict[str, Any]) -> Any:
-        incoming = event
-        from_user = getattr(incoming, "from_user", None)
+        from_user = _event_from_user(event)
         if from_user is None:
             return await handler(event, data)
-        user_id = int(from_user.id)
-        username = getattr(from_user, "username", None)
-        first_name = getattr(from_user, "first_name", None)
+        user_id = from_user.id
+        username = from_user.username
+        first_name = from_user.first_name
         user: User = await self._repository.upsert_user(user_id, username, first_name, utc_now())
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         data["user"] = user
@@ -63,20 +63,53 @@ class ErrorBoundaryMiddleware(BaseMiddleware):
             return None
 
 
+def _event_from_user(event: TelegramObject) -> TelegramUser | None:
+    direct = getattr(event, "from_user", None)
+    if isinstance(direct, TelegramUser):
+        return direct
+    for attr in ("message", "edited_message", "callback_query", "business_message"):
+        inner = getattr(event, attr, None)
+        if inner is not None:
+            found = getattr(inner, "from_user", None)
+            if isinstance(found, TelegramUser):
+                return found
+    return None
+
+
 def _user_id(event: TelegramObject) -> int | None:
-    from_user = getattr(event, "from_user", None)
-    return None if from_user is None else int(from_user.id)
+    from_user = _event_from_user(event)
+    return None if from_user is None else from_user.id
 
 
 async def _respond(event: TelegramObject, data: dict[str, Any]) -> None:
     translator = data.get("translator")
     text = translator.t("error_generic") if translator is not None else "Please try again."
     try:
-        if isinstance(event, Message):
-            await event.answer(text)
-        elif isinstance(event, CallbackQuery):
-            await event.answer(text, show_alert=True)
-            if event.message is not None and isinstance(event.message, Message):
-                await event.message.answer(text)
+        incoming_message = _incoming_message(event)
+        if incoming_message is not None:
+            await incoming_message.answer(text)
+            return
+        callback = _incoming_callback(event)
+        if callback is not None:
+            await callback.answer(text, show_alert=True)
+            if isinstance(callback.message, Message):
+                await callback.message.answer(text)
     except Exception:
         logger.warning("failed to deliver error reply", extra={"event": "error_reply_failed"})
+
+
+def _incoming_message(event: TelegramObject) -> Message | None:
+    if isinstance(event, Message):
+        return event
+    for attr in ("message", "edited_message"):
+        inner = getattr(event, attr, None)
+        if isinstance(inner, Message):
+            return inner
+    return None
+
+
+def _incoming_callback(event: TelegramObject) -> CallbackQuery | None:
+    if isinstance(event, CallbackQuery):
+        return event
+    inner = getattr(event, "callback_query", None)
+    return inner if isinstance(inner, CallbackQuery) else None

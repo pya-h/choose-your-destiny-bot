@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from aiogram.types import TelegramObject
+
+from opendestinies.bot.i18n import translator_for
+from opendestinies.bot.middlewares import ErrorBoundaryMiddleware, UserMiddleware
+from opendestinies.db.repository import Repository
+from opendestinies.story.models import Language, User
+from tests.bot_support import make_message
+
+LANG_ERROR = translator_for(Language.EN).t("error_generic")
+
+
+async def test_user_middleware_creates_user_attaches_lock_and_translator(
+    repository: Repository,
+) -> None:
+    middleware = UserMiddleware(repository)
+    message, _sent = make_message("hi")
+    received: dict[str, Any] = {}
+
+    async def handler(event: TelegramObject, data: dict[str, Any]) -> object:
+        received.update(data)
+        return "done"
+
+    result = await middleware(handler, message, {})
+
+    assert result == "done"
+    user = received["user"]
+    assert isinstance(user, User)
+    assert user.user_id == 1
+    assert isinstance(received["lock"], asyncio.Lock)
+    assert received["repository"] is repository
+    assert received["translator"].t("menu_title")
+
+    stored = await repository.get_user(1)
+    assert stored is not None
+    assert stored.user_id == 1
+
+
+async def test_user_middleware_reuses_one_lock_per_user(repository: Repository) -> None:
+    middleware = UserMiddleware(repository)
+    message, _ = make_message()
+    locks: list[asyncio.Lock] = []
+
+    async def handler(event: TelegramObject, data: dict[str, Any]) -> object:
+        locks.append(data["lock"])
+        return None
+
+    await middleware(handler, message, {})
+    await middleware(handler, message, {})
+
+    assert locks[0] is locks[1]
+
+
+async def test_error_boundary_logs_and_replies_friendly(
+    repository: Repository, caplog: object
+) -> None:
+    boundary = ErrorBoundaryMiddleware()
+    message, sent = make_message("x")
+
+    async def handler(event: TelegramObject, data: dict[str, Any]) -> object:
+        raise RuntimeError("boom")
+
+    result = await boundary(handler, message, {"translator": translator_for(Language.EN)})
+
+    assert result is None
+    assert sent
+    assert sent[-1]["text"] == LANG_ERROR
