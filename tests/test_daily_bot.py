@@ -132,6 +132,7 @@ async def test_cmd_daily_starts_date_seeded_challenge(repository: Repository) ->
     assert setup.genre == challenge.genre
     assert setup.seed == challenge.premise
     assert setup.user_id == 1
+    assert setup.title == f"{TR.t('daily_title')} · {utc_date()}"
 
     attempt = await repository.get_daily_attempt(1, utc_date())
     assert attempt is not None

@@ -58,7 +58,7 @@ async def cmd_daily(
 
     setup = StorySetup(
         user_id=user.user_id,
-        title=translator.t("daily_title"),
+        title=f"{translator.t('daily_title')} · {day}",
         genre=challenge.genre,
         seed=challenge.premise,
         protagonist=None,
