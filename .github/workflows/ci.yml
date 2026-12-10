@@ -27,6 +27,8 @@ jobs:
         run: uv run pyright
       - name: Tests
         run: uv run pytest -o addopts="" -q
+      - name: Offline smoke run
+        run: uv run python -m destinies --dry-run > /dev/null
       - name: Secret and artifact scan
         run: |
           set -e

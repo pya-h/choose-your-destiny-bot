@@ -20,4 +20,11 @@ COPY pyproject.toml uv.lock README.md ./
 COPY destinies ./destinies
 RUN uv sync --locked --no-dev
 
+# the bot never needs root; the data dir is pre-owned so named volumes inherit it
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin destinies \
+    && mkdir -p /app/data \
+    && chown -R destinies:destinies /app/data
+ENV HOME=/home/destinies
+USER destinies
+
 ENTRYPOINT ["python", "-m", "destinies"]
