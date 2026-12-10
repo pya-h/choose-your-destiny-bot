@@ -57,7 +57,9 @@ def turn_keyboard(translator: Translator, *, suggestions: bool = True) -> Inline
             InlineKeyboardButton(
                 text=translator.t("btn_recap"), callback_data=encode("turn", "recap")
             ),
-            InlineKeyboardButton(text=translator.t("btn_undo"), callback_data=encode("turn", "undo")),
+            InlineKeyboardButton(
+                text=translator.t("btn_undo"), callback_data=encode("turn", "undo")
+            ),
         ]
     ]
     if suggestions:
@@ -74,8 +76,11 @@ def turn_keyboard(translator: Translator, *, suggestions: bool = True) -> Inline
     rows.append(
         [
             InlineKeyboardButton(
+                text=translator.t("btn_codex"), callback_data=encode("turn", "codex")
+            ),
+            InlineKeyboardButton(
                 text=translator.t("btn_end_story"), callback_data=encode("turn", "end")
-            )
+            ),
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -290,7 +295,7 @@ async def on_action(
         return
     _last_action_at[user_id] = now
 
-    await run_action(
+    result = await run_action(
         message=message,
         story_engine=engine,
         translator=translator,
@@ -302,6 +307,8 @@ async def on_action(
         story_repository=repository,
         streaming=user.preferences.streaming,
     )
+    if result is not None:
+        await _notify_achievements(message, translator, repository, user_id, result)
 
 
 @router.callback_query(F.data == encode("turn", "recap"))
@@ -364,7 +371,12 @@ _suggestions: dict[int, tuple[str, ...]] = {}
 
 @router.callback_query(F.data == encode("turn", "suggest"))
 async def on_suggest(
-    callback: CallbackQuery, translator: Translator, user: User, repository: Repository, engine: StoryEngine, lock: asyncio.Lock
+    callback: CallbackQuery,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    engine: StoryEngine,
+    lock: asyncio.Lock,
 ) -> None:
     await callback.answer()
     target = _message_of(callback)
@@ -380,7 +392,9 @@ async def on_suggest(
     try:
         suggestions = await engine.suggest(story, preferred=user.preferences.preferred)
     except Exception:
-        logger.exception("suggest failed", extra={"event": "suggest_error", "user_id": user.user_id})
+        logger.exception(
+            "suggest failed", extra={"event": "suggest_error", "user_id": user.user_id}
+        )
         await target.answer(translator.t("error_generic"))
         return
     if not suggestions:
@@ -440,7 +454,13 @@ async def on_suggest_pick(
 
 @router.callback_query(F.data == encode("turn", "surprise"))
 async def on_surprise(
-    callback: CallbackQuery, translator: Translator, user: User, repository: Repository, lock: asyncio.Lock, engine: StoryEngine, bot: Bot
+    callback: CallbackQuery,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    lock: asyncio.Lock,
+    engine: StoryEngine,
+    bot: Bot,
 ) -> None:
     await callback.answer()
     target = _message_of(callback)
@@ -456,7 +476,9 @@ async def on_surprise(
     try:
         suggestions = await engine.suggest(story, preferred=user.preferences.preferred)
     except Exception:
-        logger.exception("surprise failed", extra={"event": "suggest_error", "user_id": user.user_id})
+        logger.exception(
+            "surprise failed", extra={"event": "suggest_error", "user_id": user.user_id}
+        )
         await target.answer(translator.t("error_generic"))
         return
     if not suggestions:
@@ -543,3 +565,44 @@ async def cancel_active() -> None:
 
 def _message_of(callback: CallbackQuery) -> Message | None:
     return callback.message if isinstance(callback.message, Message) else None
+
+
+@router.callback_query(F.data == encode("turn", "codex"))
+async def on_codex(
+    callback: CallbackQuery, translator: Translator, user: User, repository: Repository
+) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is None:
+        return
+    story = await repository.get_active_story(user.user_id)
+    if story is None:
+        await target.answer(translator.t("no_active_story"))
+        return
+    from opendestinies.story.codex import render_codex
+
+    labels = {
+        "title": translator.t("codex_title"),
+        "protagonist": translator.t("codex_protagonist"),
+        "characters": translator.t("codex_characters"),
+        "places": translator.t("codex_places"),
+        "items": translator.t("codex_items"),
+        "promises": translator.t("codex_promises"),
+        "facts": translator.t("codex_facts"),
+        "empty": translator.t("codex_empty"),
+    }
+    await target.answer(render_codex(labels, story))
+
+
+async def _notify_achievements(
+    message: Message, translator: Translator, repository: Repository, user_id: int, result: TurnResult
+) -> None:
+    if not result.persisted:
+        return
+    from opendestinies.story.achievements import achievement_for, evaluate_achievements
+
+    newly = await evaluate_achievements(repository, user_id, result.story, persisted=result.persisted)
+    for key in newly:
+        achievement = achievement_for(key)
+        name = translator.t(achievement.title_key) if achievement else key
+        await message.answer(translator.t("achievement_unlocked", name=name))

@@ -246,7 +246,9 @@ class StoryEngine:
         turns = await self._repository.recent_narrator(story.id, 3)
         return story.synopsis, narrator_texts(turns, 3)
 
-    async def suggest(self, story: Story, *, preferred: ProviderModel | None = None) -> tuple[str, ...]:
+    async def suggest(
+        self, story: Story, *, preferred: ProviderModel | None = None
+    ) -> tuple[str, ...]:
         """Return up to three short in-world player actions; never advances the story."""
         turns = await self._repository.recent_narrator(story.id, 3)
         recent = "\n\n".join(turn.text for turn in turns)[-2_000:]

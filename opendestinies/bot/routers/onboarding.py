@@ -30,6 +30,7 @@ _COMMAND_KEYS = (
     ("settings", "cmd_settings"),
     ("stop", "cmd_stop"),
     ("export", "cmd_export"),
+    ("cover", "cmd_cover"),
 )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import html
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -63,6 +64,8 @@ def render_html(story: Story, turns: list[Turn], *, display_name: str | None = N
     synopsis = html.escape(story.synopsis)
     css = _CSS_PATH.read_text(encoding="utf-8") if _CSS_PATH.exists() else ""
 
+    cover_image_html = _cover_image(story, display_name)
+
     chapter_titles = [
         chapter.title or translator.t("chapter_label", number=index)
         for index, chapter in enumerate(chapters, start=1)
@@ -88,6 +91,7 @@ def render_html(story: Story, turns: list[Turn], *, display_name: str | None = N
 </head>
 <body>
 <section class="cover">
+  {cover_image_html}
   <h1>{title}</h1>
   <p class="genre">{genre}</p>
   <p class="author">{html.escape(translator.t("export_by"))} {author}</p>
@@ -106,6 +110,17 @@ def render_html(story: Story, turns: list[Turn], *, display_name: str | None = N
 </body>
 </html>
 """
+
+
+def _cover_image(story: Story, display_name: str | None) -> str:
+    try:
+        from opendestinies.export.cover import render_cover_png
+
+        png = render_cover_png(story, display_name=display_name)
+    except Exception:
+        return ""  # a broken cover must not block story export
+    encoded = base64.b64encode(png).decode("ascii")
+    return f'<img class="cover-image" src="data:image/png;base64,{encoded}" alt="">'
 
 
 def _render_chapter(index: int, chapter: Chapter, title: str) -> str:

@@ -28,8 +28,9 @@ html.rtl { font-family: "Vazirmatn", "FreeSerif", sans-serif; }
 
 body { margin: 0; }
 
-.cover { page: cover; text-align: center; margin-top: 2.2in; break-after: page; }
+.cover { page: cover; text-align: center; margin-top: 0.4in; break-after: page; }
 .cover h1 { font-size: 28pt; margin-bottom: 0.4em; }
+.cover-image { display: block; margin: 0 auto 0.5in; width: 3.6in; height: auto; page: cover; }
 .cover .genre { font-size: 13pt; color: #444; letter-spacing: 0.04em; }
 .cover .author { margin-top: 1.5em; font-size: 12pt; color: #333; }
 @page cover { @top-center { content: none; } @bottom-center { content: none; } }

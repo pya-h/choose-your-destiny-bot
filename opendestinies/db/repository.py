@@ -400,6 +400,12 @@ class Repository:
             (turn_count, word_count, story_id),
         )
 
+    async def distinct_genres(self, user_id: int) -> int:
+        row = await self._db.fetch_one(
+            "SELECT COUNT(DISTINCT genre) AS value FROM stories WHERE user_id = ?", (user_id,)
+        )
+        return rows.integer(row, "value") if row is not None else 0
+
     async def story_stats(self, user_id: int, *, today: str | None = None) -> StoryStats:
         async def scalar(sql: str, params: Sequence[object]) -> int:
             row = await self._db.fetch_one(sql, params)

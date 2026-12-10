@@ -44,6 +44,12 @@ def render_epub(story: Story, turns: list[Turn], *, display_name: str | None = N
     book.set_language(story.language.value)
     book.add_author(display_name or translator.t("app_name"))
     book.set_direction(direction)
+    try:
+        from opendestinies.export.cover import render_cover_png
+
+        book.set_cover("cover.png", render_cover_png(story, display_name=display_name))
+    except Exception:
+        pass  # cover must not block story export
     book.add_metadata(  # pyright: ignore[reportUnknownMemberType]  # ebooklib has no full stubs
         None, "meta", "", {"name": "description", "content": story.synopsis}
     )

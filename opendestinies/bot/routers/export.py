@@ -171,3 +171,23 @@ async def on_story_export(
         format_value,
         user.username or user.first_name,
     )
+
+
+@router.message(Command("cover"))
+async def cmd_cover(
+    message: Message, translator: Translator, user: User, repository: Repository, state: FSMContext
+) -> None:
+    await state.clear()
+    story = await _pick_story(repository, user.user_id)
+    if story is None:
+        await message.answer(translator.t("no_active_story"))
+        return
+    import asyncio
+
+    from aiogram.types import BufferedInputFile
+
+    from opendestinies.export.cover import render_cover_png
+
+    png = await asyncio.to_thread(render_cover_png, story, display_name=user.username or user.first_name)
+    document = BufferedInputFile(png, filename=sanitized_filename(story.title, "png"))
+    await message.answer_document(document, caption=translator.t("export_sent_size", size=_format_size(len(png))))
