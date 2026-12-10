@@ -188,7 +188,7 @@ async def test_model_pin_persists_and_applies_to_new_turns(repository: Repositor
     groq_index = next(i for i, item in enumerate(healthy) if item.ref.provider == "groq")
 
     callback, _ = make_callback(encode("set", "model", str(groq_index)))
-    await settings_router.on_model_set(callback, TR, user, repository, registry, health)
+    await settings_router.on_model_set(callback, TR, user, repository, registry)
 
     reloaded = await repository.get_user(1)
     assert reloaded is not None
@@ -208,10 +208,9 @@ async def test_model_auto_clears_pin(repository: Repository) -> None:
     )
     user = _user(preferences=UserPreferences(preferred_provider="gemini", preferred_model="x"))
     registry = registry_of({"gemini": provider_spec("gemini")})
-    health = HealthRegistry()
     callback, _ = make_callback(encode("set", "model", "auto"))
 
-    await settings_router.on_model_set(callback, TR, user, repository, registry, health)
+    await settings_router.on_model_set(callback, TR, user, repository, registry)
 
     reloaded = await repository.get_user(1)
     assert reloaded is not None
@@ -220,12 +219,11 @@ async def test_model_auto_clears_pin(repository: Repository) -> None:
 
 async def test_stale_model_index_is_refused(repository: Repository) -> None:
     registry = registry_of({"gemini": provider_spec("gemini")})
-    health = HealthRegistry()
     callback, _answered = make_callback(encode("set", "model", "99"))
 
-    await settings_router.on_model_set(callback, TR, _user(), repository, registry, health)
+    await settings_router.on_model_set(callback, TR, _user(), repository, registry)
     await settings_router.on_model_set(
-        make_callback(encode("set", "model", "x"))[0], TR, _user(), repository, registry, health
+        make_callback(encode("set", "model", "x"))[0], TR, _user(), repository, registry
     )
 
 
@@ -242,6 +240,8 @@ async def test_data_export_contains_only_the_requesting_user(repository: Reposit
     await repository.append_turn("s2", 1, TurnKind.OPENING, "User two secret.", None, NOW)
     await repository.unlock_achievement(1, "first_story", NOW)
     await repository.unlock_achievement(2, "first_story", NOW)
+    await repository.record_daily_attempt(1, "2026-01-01", "s1", created_at=NOW)
+    await repository.record_daily_attempt(2, "2026-01-02", "s2", created_at=NOW)
 
     backup = await settings_router._user_backup(1, repository)  # pyright: ignore[reportPrivateUsage]
 
@@ -250,6 +250,8 @@ async def test_data_export_contains_only_the_requesting_user(repository: Reposit
     assert "User two secret." not in rendered
     assert "s1" in rendered
     assert "s2" not in rendered
+    assert "2026-01-01" in rendered
+    assert "2026-01-02" not in rendered
     stories = backup["stories"]
     assert isinstance(stories, list)
     story_entries = cast("list[object]", stories)

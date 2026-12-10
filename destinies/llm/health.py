@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -112,19 +113,26 @@ class HealthRegistry:
         force: bool = False,
     ) -> tuple[ModelHealth, ...]:
         now = self._clock()
-        states: list[ModelHealth] = []
-        for registered in models:
+        states: list[ModelHealth | None] = [None] * len(models)
+        pending: list[tuple[int, RegisteredModel]] = []
+        for index, registered in enumerate(models):
             cached = self._states.get(registered.ref)
             if not force and cached is not None and _is_fresh(cached, now, self._ttl_seconds):
-                states.append(cached)
-                continue
+                states[index] = cached
+            else:
+                pending.append((index, registered))
+
+        # probes run concurrently: one unreachable provider must not delay the rest
+        async def probe(index: int, registered: RegisteredModel) -> None:
             try:
                 await client.probe(registered.spec, registered.ref.model)
             except LlmError as error:
-                states.append(self.record_error(registered.ref, error))
+                states[index] = self.record_error(registered.ref, error)
             else:
-                states.append(self.mark_healthy(registered.ref))
-        return tuple(states)
+                states[index] = self.mark_healthy(registered.ref)
+
+        await asyncio.gather(*(probe(index, registered) for index, registered in pending))
+        return tuple(state for state in states if state is not None)
 
     def _store(self, state: ModelHealth) -> ModelHealth:
         self._states[state.ref] = state

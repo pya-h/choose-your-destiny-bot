@@ -274,6 +274,14 @@ class Repository:
         )
         return None if row is None else _story_from_row(row)
 
+    async def touch_story(self, user_id: int, story_id: str, *, updated_at: datetime) -> bool:
+        """Mark a story as the most recent one; the play loop routes actions to it."""
+        changed = await self._db.execute(
+            "UPDATE stories SET updated_at = ? WHERE id = ? AND user_id = ? AND status = ?",
+            (to_iso(updated_at), story_id, user_id, StoryStatus.ACTIVE.value),
+        )
+        return changed > 0
+
     async def list_stories(
         self, user_id: int, limit: int, before: StoryCursor | None = None
     ) -> tuple[Story, ...]:
@@ -498,14 +506,15 @@ class Repository:
             "WHERE user_id = ? AND day = ?",
             (user_id, day),
         )
-        if row is None:
-            return None
-        return DailyAttempt(
-            user_id=rows.integer(row, "user_id"),
-            day=rows.text(row, "day"),
-            story_id=rows.optional_text(row, "story_id"),
-            created_at=rows.timestamp(row, "created_at"),
+        return None if row is None else _daily_attempt_from_row(row)
+
+    async def list_daily_attempts(self, user_id: int) -> tuple[DailyAttempt, ...]:
+        rows_ = await self._db.fetch_all(
+            "SELECT user_id, day, story_id, created_at FROM daily_attempts "
+            "WHERE user_id = ? ORDER BY day",
+            (user_id,),
         )
+        return tuple(_daily_attempt_from_row(row) for row in rows_)
 
     async def record_daily_attempt(
         self, user_id: int, day: str, story_id: str, *, created_at: datetime
@@ -690,4 +699,13 @@ def _achievement_from_row(row: sqlite3.Row) -> Achievement:
         user_id=rows.integer(row, "user_id"),
         key=rows.text(row, "key"),
         unlocked_at=rows.timestamp(row, "unlocked_at"),
+    )
+
+
+def _daily_attempt_from_row(row: sqlite3.Row) -> DailyAttempt:
+    return DailyAttempt(
+        user_id=rows.integer(row, "user_id"),
+        day=rows.text(row, "day"),
+        story_id=rows.optional_text(row, "story_id"),
+        created_at=rows.timestamp(row, "created_at"),
     )

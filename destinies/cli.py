@@ -73,7 +73,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         settings = Settings()
         setup_logging(settings.log_level, settings.log_format, settings.secret_values())
         return run_healthcheck(settings, sys.stdout)
-    asyncio.run(run_bot())
+    try:
+        asyncio.run(run_bot())
+    except ConfigurationError as error:
+        sys.stderr.write(f"error: {error}\n")
+        return 2
     return 0
 
 

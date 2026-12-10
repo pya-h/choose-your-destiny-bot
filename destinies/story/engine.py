@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import cast
 
 from destinies.db.repository import PendingTurn, Repository
-from destinies.llm.errors import LlmError
+from destinies.llm.errors import REFUSAL_MESSAGE, LlmError, ProviderRefusalError
 from destinies.llm.parser import DestinyMeta, MetaParser, MetaStatus, ParsedSection
 from destinies.llm.prompts import max_tokens_for
 from destinies.llm.router import LlmRouter
@@ -343,6 +343,8 @@ class StoryEngine:
                         await on_event(TextDelta(visible))
                 else:
                     await on_event(event)
+        except ProviderRefusalError:
+            return _Generation(parser.finalize(), answering, fallback_from, REFUSAL_MESSAGE)
         except LlmError as error:
             return _Generation(parser.finalize(), answering, fallback_from, str(error))
         return _Generation(parser.finalize(), answering, fallback_from, None)

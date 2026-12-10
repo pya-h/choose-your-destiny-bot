@@ -89,6 +89,15 @@ def test_render_chunks_prefers_paragraph_boundaries() -> None:
     assert chunks[1].startswith("y")
 
 
+def test_split_counts_utf16_units_for_astral_characters() -> None:
+    body = "\U0001f600" * 3_000  # emoji: two UTF-16 units each, 6_000 units total
+    chunks = render_chunks(body, cursor=False)
+    assert len(chunks) > 1
+    assert all(len(chunk.encode("utf-16-le")) // 2 <= MAX_TELEGRAM_CHARS for chunk in chunks)
+    with_cursor = render_chunks(body, cursor=True)
+    assert len(with_cursor[-1].encode("utf-16-le")) // 2 <= MAX_TELEGRAM_CHARS
+
+
 def test_split_falls_back_to_sentences_or_hard_cuts() -> None:
     body = "word " * 1_200
     chunks = render_chunks(body)

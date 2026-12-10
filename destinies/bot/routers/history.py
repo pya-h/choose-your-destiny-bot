@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import json
-from datetime import datetime
-from typing import cast
+from datetime import UTC, datetime, timedelta
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
@@ -40,35 +37,36 @@ _STATUS_KEYS = {
 }
 
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_CURSOR_SEPARATOR = "-"
+
+
 def _encode_cursor(cursor: StoryCursor) -> str:
-    raw = json.dumps([cursor.updated_at.isoformat(), cursor.story_id], separators=(",", ":"))
-    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+    if cursor.updated_at.tzinfo is None:
+        raise ValueError("cursor timestamp must be timezone-aware")
+    delta = cursor.updated_at - _EPOCH
+    micros = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+    # compact on purpose: the cursor travels in callback data, capped at 64 bytes
+    return f"{micros:x}{_CURSOR_SEPARATOR}{cursor.story_id}"
 
 
 def _decode_cursor(value: str) -> StoryCursor | None:
     if not value:
         return None
-    padding = "=" * (-len(value) % 4)
-    try:
-        raw = base64.urlsafe_b64decode(value + padding).decode("utf-8")
-        document: object = json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
-        return None
-    if not isinstance(document, list):
-        return None
-    entries = cast("list[object]", document)
-    if len(entries) != 2:
-        return None
-    timestamp, story_id = entries
-    if not isinstance(timestamp, str) or not isinstance(story_id, str):
+    raw, separator, story_id = value.partition(_CURSOR_SEPARATOR)
+    if not separator or not story_id:
         return None
     try:
-        parsed = datetime.fromisoformat(timestamp)
+        micros = int(raw, 16)
     except ValueError:
         return None
-    if parsed.tzinfo is None:
+    if micros < 0:
         return None
-    return StoryCursor(updated_at=parsed, story_id=story_id)
+    try:
+        updated_at = _EPOCH + timedelta(microseconds=micros)
+    except OverflowError:
+        return None
+    return StoryCursor(updated_at=updated_at, story_id=story_id)
 
 
 def _format_date(value: datetime) -> str:
@@ -146,7 +144,8 @@ async def _story_view(
     if story.status is StoryStatus.ACTIVE:
         actions.append(
             InlineKeyboardButton(
-                text=translator.t("btn_continue"), callback_data=encode("menu", "continue")
+                text=translator.t("btn_continue"),
+                callback_data=encode("menu", "continue", story.id),
             )
         )
     actions.append(

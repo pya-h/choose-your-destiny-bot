@@ -416,7 +416,6 @@ async def on_model_menu(
     current_label = (
         f"{preferred.provider}:{preferred.model}" if preferred else translator.t("model_auto")
     )
-    healthy = [item for item in model_registry.models if health_registry.is_usable(item.ref)]
 
     lines = [
         translator.t("settings_model"),
@@ -437,7 +436,9 @@ async def on_model_menu(
             text=translator.t("model_auto"), callback_data=encode("set", "model", "auto")
         )
     ]
-    for index, item in enumerate(healthy):
+    for index, item in enumerate(model_registry.models):
+        if not health_registry.is_usable(item.ref):
+            continue
         buttons.append(
             InlineKeyboardButton(
                 text=str(item.ref), callback_data=encode("set", "model", str(index))
@@ -461,7 +462,6 @@ async def on_model_set(
     user: User,
     repository: Repository,
     model_registry: ModelRegistry,
-    health_registry: HealthRegistry,
 ) -> None:
     await callback.answer()
     value = _callback_value(callback)
@@ -474,12 +474,15 @@ async def on_model_set(
             replace(user.preferences, preferred_provider=None, preferred_model=None),
         )
         return
-    healthy = [item for item in model_registry.models if health_registry.is_usable(item.ref)]
     try:
-        chosen = healthy[int(value)]
-    except (ValueError, IndexError):
+        index = int(value)
+    except ValueError:
         await _stale(callback, translator)
         return
+    if not 0 <= index < len(model_registry.models):
+        await _stale(callback, translator)
+        return
+    chosen = model_registry.models[index]
     await _replace_and_render(
         callback,
         translator,
@@ -621,6 +624,7 @@ async def _user_backup(user_id: int, repository: Repository) -> dict[str, object
             }
         )
     achievements = await repository.list_achievements(user_id)
+    daily_attempts = await repository.list_daily_attempts(user_id)
     preferences: dict[str, object] = {}
     if user is not None:
         prefs = user.preferences
@@ -641,5 +645,13 @@ async def _user_backup(user_id: int, repository: Repository) -> dict[str, object
         "stories": story_rows,
         "achievements": [
             {"key": a.key, "unlocked_at": to_iso(a.unlocked_at)} for a in achievements
+        ],
+        "daily_attempts": [
+            {
+                "day": attempt.day,
+                "story_id": attempt.story_id,
+                "created_at": to_iso(attempt.created_at),
+            }
+            for attempt in daily_attempts
         ],
     }

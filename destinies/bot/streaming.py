@@ -271,20 +271,34 @@ def render_chunks(
     return chunks
 
 
+def _telegram_length(text: str) -> int:
+    """Telegram counts UTF-16 code units, so astral characters (emoji) cost two."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _fitting_prefix(text: str, max_len: int) -> int:
+    used = 0
+    for index, char in enumerate(text):
+        used += 2 if ord(char) > 0xFFFF else 1
+        if used > max_len:
+            return index
+    return len(text)
+
+
 def _split(text: str, max_len: int) -> list[str]:
-    if len(text) <= max_len:
+    if _telegram_length(text) <= max_len:
         return [text] if text.strip() else []
     chunks: list[str] = []
     remaining = text
-    while len(remaining) > max_len:
-        window = remaining[:max_len]
+    while _telegram_length(remaining) > max_len:
+        window = remaining[: _fitting_prefix(remaining, max_len)]
         cut = window.rfind("\n\n")
         if cut == -1:
             cut = window.rfind("\n")
         if cut == -1:
             cut = window.rfind(" ")
         if cut <= 0:
-            cut = max_len
+            cut = len(window)
         piece = remaining[:cut].rstrip()
         if piece.strip():
             chunks.append(piece)

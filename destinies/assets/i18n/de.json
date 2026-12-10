@@ -84,6 +84,7 @@
   "btn_confirm_end": "Beenden",
   "story_ended": "Die Geschichte ist vorbei. Starte jederzeit eine neue.",
   "error_footer": "Etwas ist schiefgelaufen; deine letzte Handlung wurde nicht gespeichert. Die Geschichte ist noch da.",
+  "refusal_footer": "Das Modell hat diese Szene abgelehnt. Versuche eine andere Aktion oder formuliere sie um.",
   "cmd_stop": "Aktuelle Geschichte stoppen",
   "end_title": "Ende — {title}",
   "end_title_game_over": "Game Over — {title}",

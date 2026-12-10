@@ -63,6 +63,9 @@ class AllProvidersFailedError(LlmError):
 
 DAILY_BUDGET_EXCEEDED_MESSAGE = "daily request budget exhausted"
 
+# surfaced by the bot with its own localized message instead of a generic error
+REFUSAL_MESSAGE = "the model declined to continue this scene"
+
 
 class DailyBudgetExceededError(LlmError):
     def __init__(self) -> None:

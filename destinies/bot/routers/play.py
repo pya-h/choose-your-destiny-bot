@@ -18,7 +18,7 @@ from destinies.bot.i18n import Translator
 from destinies.bot.routers.endings import ending_keyboard, render_ending
 from destinies.bot.streaming import AiogramTransport, StreamingMessage
 from destinies.db.repository import Repository
-from destinies.llm.errors import DAILY_BUDGET_EXCEEDED_MESSAGE
+from destinies.llm.errors import DAILY_BUDGET_EXCEEDED_MESSAGE, REFUSAL_MESSAGE
 from destinies.llm.parser import MetaStatus
 from destinies.llm.types import StreamEvent, TextDelta
 from destinies.story.achievements import achievement_for, evaluate_achievements, list_with_status
@@ -202,6 +202,8 @@ async def _deliver(
             if result.error is not None:
                 if result.error == DAILY_BUDGET_EXCEEDED_MESSAGE:
                     footer = translator.t("daily_budget_exhausted")
+                elif result.error == REFUSAL_MESSAGE:
+                    footer = translator.t("refusal_footer")
                 else:
                     footer = translator.t("error_footer")
             elif result.meta.status is MetaStatus.INVALID:
@@ -621,17 +623,22 @@ async def notify_story_achievements(
 
 @router.message(Command("achievements"))
 async def cmd_achievements(
-    message: Message, translator: Translator, user: User, repository: Repository
+    message: Message,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    state: FSMContext,
 ) -> None:
+    await state.clear()
     entries = await list_with_status(repository, user.user_id)
     lines = [translator.t("achievements_title")]
     for achievement, unlocked in entries:
-        state = (
+        status = (
             translator.t("achievements_unlocked")
             if unlocked
             else translator.t("achievements_locked")
         )
         title = translator.t(achievement.title_key)
         description = translator.t(achievement.description_key)
-        lines.append(f"{title}: {description} ({state})")
+        lines.append(f"{title}: {description} ({status})")
     await message.answer("\n".join(lines))

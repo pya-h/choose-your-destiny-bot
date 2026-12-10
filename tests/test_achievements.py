@@ -3,6 +3,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.base import StorageKey
+from aiogram.fsm.storage.memory import MemoryStorage
 
 from destinies.db.repository import Repository
 from destinies.story.achievements import ACHIEVEMENTS, evaluate_achievements, list_with_status
@@ -18,6 +21,10 @@ from destinies.story.models import (
 )
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def _state() -> FSMContext:
+    return FSMContext(storage=MemoryStorage(), key=StorageKey(bot_id=1, chat_id=1, user_id=1))
 
 
 @pytest.fixture
@@ -178,7 +185,7 @@ async def test_cmd_achievements_lists_entries(
         last_seen_at=NOW,
     )
     translator = translator_for(Language.EN)
-    await cmd_achievements(message, translator, user, repository_with_user)
+    await cmd_achievements(message, translator, user, repository_with_user, _state())
     text = sent[0]["text"]
     assert "Achievements" in text
     assert "First story" in text

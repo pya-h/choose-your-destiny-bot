@@ -102,6 +102,23 @@ def test_cursor_rejects_garbage() -> None:
     assert _decode_cursor("nope") is None
     assert _decode_cursor("aGVsbG8") is None
     assert _decode_cursor("1" * 500) is None
+    assert _decode_cursor("-1-abc") is None
+    assert _decode_cursor("ffffffffffffffff-abc") is None
+
+
+def test_cursor_callback_fits_telegram_limit() -> None:
+    from destinies.bot.callbacks import encode
+    from destinies.story.models import StoryCursor
+
+    # realistic worst case: microsecond timestamp and a 32-character story id
+    cursor = StoryCursor(
+        updated_at=datetime(2026, 12, 11, 14, 22, 31, 123456, tzinfo=UTC),
+        story_id="a" * 32,
+    )
+    encoded = _encode_cursor(cursor)
+    data = encode("stories", "page", encoded)
+    assert len(data.encode("utf-8")) <= 64
+    assert _decode_cursor(encoded) == cursor
 
 
 async def test_pagination_boundaries(repository: Repository) -> None:
@@ -169,6 +186,26 @@ async def test_story_view_buttons_and_content(repository: Repository) -> None:
         TR.t("btn_export"),
         TR.t("btn_delete"),
     } <= labels
+    data = {button.callback_data for button in buttons}
+    assert f"1.menu.continue.{story.id}" in data
+
+
+async def test_continue_switches_to_the_chosen_active_story(repository: Repository) -> None:
+    from destinies.bot.routers.menu import _continue  # pyright: ignore[reportPrivateUsage]
+
+    await repository.upsert_user(1, "p", "P", NOW)
+    older = _story("older", status=StoryStatus.ACTIVE, updated_at=NOW)
+    newer = _story("newer", status=StoryStatus.ACTIVE, updated_at=NOW + timedelta(minutes=5))
+    await _make(repository, older)
+    await _make(repository, newer)
+    assert (await repository.get_active_story(1)) == newer
+
+    target, _ = make_message()
+    await _continue(target, TR, _user(), repository, older.id)
+
+    active = await repository.get_active_story(1)
+    assert active is not None
+    assert active.id == older.id
 
 
 async def test_recap_uses_synopsis_and_last_two_or_three_beats(repository: Repository) -> None:

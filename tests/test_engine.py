@@ -6,7 +6,7 @@ import pytest
 
 from destinies.config import ProviderSpec
 from destinies.db.repository import Repository
-from destinies.llm.errors import ProviderStreamError
+from destinies.llm.errors import REFUSAL_MESSAGE, ProviderRefusalError, ProviderStreamError
 from destinies.llm.fake import fake_setup
 from destinies.llm.health import HealthRegistry
 from destinies.llm.ratelimit import RateLimiter
@@ -341,6 +341,17 @@ async def test_provider_error_keeps_the_story_resumable(repository: Repository) 
     assert stored is not None
     assert stored.turn_count == 1
     assert len(await repository.recent_turns("story-1", 10)) == 1
+
+
+async def test_content_refusal_gets_a_specific_error(repository: Repository) -> None:
+    opening_engine, _ = _engine(repository, _section("Rain fell."))
+    result = await opening_engine.start_story(_setup())
+    refusal_engine, _ = _engine(repository, ProviderRefusalError("fake", "can't help"))
+
+    failed = await refusal_engine.take_action(result.story, "I open the door.")
+
+    assert failed.persisted is False
+    assert failed.error == REFUSAL_MESSAGE
 
 
 async def test_undo_replays_accumulated_facts_across_all_remaining_turns(

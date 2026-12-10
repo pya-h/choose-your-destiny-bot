@@ -70,6 +70,22 @@ def test_dry_run_streams_the_scripted_story(capsys: pytest.CaptureFixture[str]) 
     assert DRY_RUN_STORY.strip() in capsys.readouterr().out
 
 
+def test_main_reports_configuration_errors_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from destinies.config import ConfigurationError
+
+    async def failing() -> None:
+        raise ConfigurationError("TELEGRAM_BOT_TOKEN is required to run the bot")
+
+    monkeypatch.setattr("destinies.cli.run_bot", failing)
+
+    assert main([]) == 2
+    captured = capsys.readouterr()
+    assert "TELEGRAM_BOT_TOKEN is required" in captured.err
+    assert "Traceback" not in captured.err
+
+
 def test_healthcheck_ok_reports_config_providers_and_database(tmp_path: Path) -> None:
     settings = settings_with(
         gemini_api_key=SecretStr("test-key"),

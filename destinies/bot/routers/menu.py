@@ -13,6 +13,7 @@ from destinies.bot.keyboards import back_to_menu, main_menu
 from destinies.db.repository import Repository
 from destinies.story.context import narrator_texts
 from destinies.story.models import User
+from destinies.timeutil import utc_now
 
 router = Router(name="menu")
 
@@ -24,14 +25,20 @@ async def render_menu(target: Message, translator: Translator) -> None:
 
 
 @router.message(Command("menu"))
-async def cmd_menu(message: Message, translator: Translator) -> None:
+async def cmd_menu(message: Message, translator: Translator, state: FSMContext) -> None:
+    await state.clear()
     await render_menu(message, translator)
 
 
 @router.message(Command("continue"))
 async def cmd_continue(
-    message: Message, translator: Translator, user: User, repository: Repository
+    message: Message,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    state: FSMContext,
 ) -> None:
+    await state.clear()
     await _continue(message, translator, user, repository)
 
 
@@ -59,6 +66,7 @@ async def on_menu(
     await callback.answer()
     if parsed is None or not isinstance(callback.message, Message):
         return
+    await state.clear()
 
     target = callback.message
     if parsed.part in {"home", ""}:
@@ -76,15 +84,27 @@ async def on_menu(
 
         await show_stories(target, translator, user, repository)
     elif parsed.part == "continue":
-        await _continue(target, translator, user, repository)
+        story_id = parsed.parts[1] if len(parsed.parts) > 1 else None
+        await _continue(target, translator, user, repository, story_id)
 
-    # `menu.new` is handled by the story-setup router
+    # `menu.new` is opened through open_new_story above
 
 
 async def _continue(
-    target: Message, translator: Translator, user: User, repository: Repository
+    target: Message,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    story_id: str | None = None,
 ) -> None:
-    story = await repository.get_active_story(user.user_id)
+    story = None
+    if story_id is not None:
+        story = await repository.get_story(user.user_id, story_id)
+    if story is not None:
+        # resuming an older active story must make it the one new actions reach
+        await repository.touch_story(user.user_id, story.id, updated_at=utc_now())
+    else:
+        story = await repository.get_active_story(user.user_id)
     if story is None:
         await target.answer(translator.t("no_active_story"), reply_markup=main_menu(translator))
         return
