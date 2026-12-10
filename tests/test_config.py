@@ -2,13 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from opendestinies.config import (
+from destinies.config import (
     ConfigurationError,
     ProviderName,
     Settings,
     build_model_registry,
 )
-from opendestinies.story.models import ProviderModel
+from destinies.story.models import ProviderModel
 from tests.support import settings_with
 
 
@@ -17,7 +17,7 @@ def test_defaults() -> None:
 
     assert settings.llm_primary is ProviderName.GEMINI
     assert settings.llm_providers[0] is ProviderName.GEMINI
-    assert settings.database_path.name == "opendestinies.db"
+    assert settings.database_path.name == "destinies.db"
     assert settings.max_output_tokens == 600
     assert settings.ollama_models == []
 

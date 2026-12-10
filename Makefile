@@ -17,10 +17,10 @@ test:
 check: lint typecheck test
 
 run:
-	uv run python -m opendestinies
+	uv run python -m destinies
 
 dry-run:
-	uv run python -m opendestinies --dry-run
+	uv run python -m destinies --dry-run
 
 healthcheck:
-	uv run python -m opendestinies --healthcheck
+	uv run python -m destinies --healthcheck

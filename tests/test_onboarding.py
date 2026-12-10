@@ -9,12 +9,12 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 
-from opendestinies.bot.callbacks import encode
-from opendestinies.bot.i18n import translator_for
-from opendestinies.bot.routers.onboarding import on_language, start
-from opendestinies.bot.routers.story_setup import NewStory
-from opendestinies.db.repository import Repository
-from opendestinies.story.models import Language, User, UserPreferences
+from destinies.bot.callbacks import encode
+from destinies.bot.i18n import translator_for
+from destinies.bot.routers.onboarding import on_language, start
+from destinies.bot.routers.story_setup import NewStory
+from destinies.db.repository import Repository
+from destinies.story.models import Language, User, UserPreferences
 from tests.bot_support import FakeBot, make_callback, make_message
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)

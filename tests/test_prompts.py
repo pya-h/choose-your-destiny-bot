@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
 
-from opendestinies.llm.prompts import (
+from destinies.llm.prompts import (
     build_opening_messages,
     build_turn_messages,
     max_tokens_for,
 )
-from opendestinies.story.models import (
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,
@@ -101,7 +101,7 @@ def test_more_than_twelve_facts_are_rendered_up_to_capacity() -> None:
     codex = json.dumps({"facts": facts}, ensure_ascii=False)
     from dataclasses import replace
 
-    from opendestinies.story.models import MAX_CODEX_FACTS
+    from destinies.story.models import MAX_CODEX_FACTS
 
     story = replace(STORY, codex_json=codex)
     messages = build_turn_messages(story, (), "Continue.")

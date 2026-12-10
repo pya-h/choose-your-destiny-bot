@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
-from opendestinies.config import ModelRegistry, ProviderSpec, RegisteredModel
-from opendestinies.story.context import (
+from destinies.config import ModelRegistry, ProviderSpec, RegisteredModel
+from destinies.story.context import (
     ContextPlanner,
     codex_with_facts,
     empty_codex,
@@ -10,7 +10,7 @@ from opendestinies.story.context import (
     select_turns,
     smallest_context_tokens,
 )
-from opendestinies.story.models import ProviderModel, Turn, TurnKind
+from destinies.story.models import ProviderModel, Turn, TurnKind
 from tests.test_prompts import STORY
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)

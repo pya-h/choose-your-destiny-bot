@@ -5,10 +5,10 @@ from typing import Any
 
 from aiogram.types import TelegramObject
 
-from opendestinies.bot.i18n import translator_for
-from opendestinies.bot.middlewares import ErrorBoundaryMiddleware, UserMiddleware
-from opendestinies.db.repository import Repository
-from opendestinies.story.models import Language, User
+from destinies.bot.i18n import translator_for
+from destinies.bot.middlewares import ErrorBoundaryMiddleware, UserMiddleware
+from destinies.db.repository import Repository
+from destinies.story.models import Language, User
 from tests.bot_support import make_message
 
 LANG_ERROR = translator_for(Language.EN).t("error_generic")

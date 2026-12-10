@@ -1,14 +1,14 @@
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
-from opendestinies.config import ProviderSpec
-from opendestinies.llm.errors import (
+from destinies.config import ProviderSpec
+from destinies.llm.errors import (
     ProviderHTTPError,
     ProviderTimeoutError,
 )
-from opendestinies.llm.health import HealthRegistry, HealthStatus
-from opendestinies.llm.types import ChatRequest, StreamEvent
-from opendestinies.story.models import ProviderModel
+from destinies.llm.health import HealthRegistry, HealthStatus
+from destinies.llm.types import ChatRequest, StreamEvent
+from destinies.story.models import ProviderModel
 from tests.support import provider_spec, registry_of
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)

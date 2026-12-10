@@ -1,8 +1,8 @@
 from datetime import UTC, datetime, timedelta
 
-from opendestinies.config import ProviderName
-from opendestinies.llm.ratelimit import RateLimiter, TokenBucket
-from opendestinies.story.models import ProviderModel
+from destinies.config import ProviderName
+from destinies.llm.ratelimit import RateLimiter, TokenBucket
+from destinies.story.models import ProviderModel
 from tests.support import provider_spec, registry_of
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)

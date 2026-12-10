@@ -1,5 +1,5 @@
-from opendestinies.config import build_model_registry
-from opendestinies.llm.factory import engine_config, router_config
+from destinies.config import build_model_registry
+from destinies.llm.factory import engine_config, router_config
 from tests.support import settings_with
 
 

@@ -6,9 +6,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 
-from opendestinies.bot.callbacks import encode
-from opendestinies.bot.i18n import translator_for
-from opendestinies.bot.routers.story_setup import (
+from destinies.bot.callbacks import encode
+from destinies.bot.i18n import translator_for
+from destinies.bot.routers.story_setup import (
     NewStory,
     _setup_from,  # pyright: ignore[reportPrivateUsage]
     on_back,
@@ -23,9 +23,9 @@ from opendestinies.bot.routers.story_setup import (
     on_tone,
     open_new_story,
 )
-from opendestinies.db.repository import Repository
-from opendestinies.story.genres import all_genres
-from opendestinies.story.models import (
+from destinies.db.repository import Repository
+from destinies.story.genres import all_genres
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,
@@ -34,7 +34,7 @@ from opendestinies.story.models import (
     User,
     UserPreferences,
 )
-from opendestinies.story.text import MAX_PREMISE_LENGTH
+from destinies.story.text import MAX_PREMISE_LENGTH
 from tests.bot_support import make_callback, make_message
 
 TRANSLATOR = translator_for(Language.EN)

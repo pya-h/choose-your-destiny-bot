@@ -3,11 +3,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from opendestinies.db.connection import Database
-from opendestinies.db.migrations import MIGRATIONS, SchemaTooNewError, apply_migrations
-from opendestinies.db.repository import Repository
-from opendestinies.db.seed import seed_demo
-from opendestinies.story.models import (
+from destinies.db.connection import Database
+from destinies.db.migrations import MIGRATIONS, SchemaTooNewError, apply_migrations
+from destinies.db.repository import Repository
+from destinies.db.seed import seed_demo
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,
@@ -260,7 +260,7 @@ async def test_hot_queries_use_their_indexes(database: Database) -> None:
 async def test_commit_story_wrong_user_rolls_back(repository: Repository) -> None:
     from dataclasses import replace
 
-    from opendestinies.db.repository import PendingTurn, StoryNotFoundError
+    from destinies.db.repository import PendingTurn, StoryNotFoundError
 
     story = make_story("s1", user_id=1)
     await repository.upsert_user(1, None, None, NOW)
@@ -285,7 +285,7 @@ async def test_undo_from_missing_story_cannot_touch_other_story_turns(
 ) -> None:
     from dataclasses import replace
 
-    from opendestinies.db.repository import PendingTurn, StoryNotFoundError
+    from destinies.db.repository import PendingTurn, StoryNotFoundError
 
     story = make_story("s1", user_id=1)
     await repository.upsert_user(1, None, None, NOW)
@@ -301,7 +301,7 @@ async def test_undo_from_missing_story_cannot_touch_other_story_turns(
 
 
 async def test_commit_story_missing_story_creates_no_turns(repository: Repository) -> None:
-    from opendestinies.db.repository import PendingTurn, StoryNotFoundError
+    from destinies.db.repository import PendingTurn, StoryNotFoundError
 
     story = make_story("ghost", user_id=1)
     await repository.upsert_user(1, None, None, NOW)

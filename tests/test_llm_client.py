@@ -6,14 +6,14 @@ import pytest
 import respx
 from pydantic import SecretStr
 
-from opendestinies.config import ProviderSpec
-from opendestinies.llm.client import OpenAICompatibleClient
-from opendestinies.llm.errors import (
+from destinies.config import ProviderSpec
+from destinies.llm.client import OpenAICompatibleClient
+from destinies.llm.errors import (
     ProviderHTTPError,
     ProviderStreamError,
     ProviderTimeoutError,
 )
-from opendestinies.llm.types import (
+from destinies.llm.types import (
     ChatMessage,
     ChatRequest,
     StreamEvent,
@@ -233,7 +233,7 @@ def test_extra_body_cannot_override_core_fields() -> None:
         extra_body={"temperature": 0.1, "top_p": 0.9},
     )
 
-    from opendestinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
+    from destinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
 
     body = _request_body("model", REQUEST, spec)
 
@@ -242,7 +242,7 @@ def test_extra_body_cannot_override_core_fields() -> None:
 
 
 def test_stream_options_requests_usage() -> None:
-    from opendestinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
+    from destinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
 
     body = _request_body("model", REQUEST, provider_spec("groq"))
 
@@ -252,7 +252,7 @@ def test_stream_options_requests_usage() -> None:
 def test_stream_options_can_be_turned_off() -> None:
     from dataclasses import replace
 
-    from opendestinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
+    from destinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
 
     spec = replace(provider_spec("groq"), include_usage=False)
     body = _request_body("model", REQUEST, spec)
@@ -328,7 +328,7 @@ def test_extra_body_cannot_override_any_core_field() -> None:
         },
     )
 
-    from opendestinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
+    from destinies.llm.client import _request_body  # pyright: ignore[reportPrivateUsage]
 
     body = _request_body("model", REQUEST, spec)
 

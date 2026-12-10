@@ -1,8 +1,8 @@
 import pytest
 
-from opendestinies.llm.errors import ProviderStreamError
-from opendestinies.llm.fake import DRY_RUN_STORY, FakeLlmClient, fake_setup
-from opendestinies.llm.types import ChatMessage, ChatRequest, TextDelta
+from destinies.llm.errors import ProviderStreamError
+from destinies.llm.fake import DRY_RUN_STORY, FakeLlmClient, fake_setup
+from destinies.llm.types import ChatMessage, ChatRequest, TextDelta
 
 REQUEST = ChatRequest(messages=(ChatMessage(role="user", content="Begin."),))
 

@@ -8,16 +8,16 @@ from typing import cast
 import pytest
 from aiogram import Bot
 
-from opendestinies.bot.callbacks import encode
-from opendestinies.bot.i18n import translator_for
-from opendestinies.bot.routers import play
-from opendestinies.bot.streaming import render_chunks
-from opendestinies.db.repository import Repository
-from opendestinies.llm.errors import ProviderStreamError
-from opendestinies.llm.parser import DestinyMeta, MetaStatus
-from opendestinies.llm.types import TextDelta
-from opendestinies.story.engine import EngineConfig, StoryEngine, TurnResult
-from opendestinies.story.models import (
+from destinies.bot.callbacks import encode
+from destinies.bot.i18n import translator_for
+from destinies.bot.routers import play
+from destinies.bot.streaming import render_chunks
+from destinies.db.repository import Repository
+from destinies.llm.errors import ProviderStreamError
+from destinies.llm.parser import DestinyMeta, MetaStatus
+from destinies.llm.types import TextDelta
+from destinies.story.engine import EngineConfig, StoryEngine, TurnResult
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,

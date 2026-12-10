@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from opendestinies.bot.i18n import translator_for
-from opendestinies.bot.routers.endings import ending_keyboard, render_ending
-from opendestinies.db.repository import Repository
-from opendestinies.story.models import (
+from destinies.bot.i18n import translator_for
+from destinies.bot.routers.endings import ending_keyboard, render_ending
+from destinies.db.repository import Repository
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,
@@ -88,8 +88,8 @@ def test_ending_keyboard_offers_export_read_and_new() -> None:
 
 
 async def test_resume_query_restores_title_synopsis_and_last_beat(repository: Repository) -> None:
-    from opendestinies.bot.routers.menu import _continue  # pyright: ignore[reportPrivateUsage]
-    from opendestinies.story.models import User, UserPreferences
+    from destinies.bot.routers.menu import _continue  # pyright: ignore[reportPrivateUsage]
+    from destinies.story.models import User, UserPreferences
 
     await repository.upsert_user(1, "p", "P", NOW)
     story = _story(status=StoryStatus.ACTIVE)

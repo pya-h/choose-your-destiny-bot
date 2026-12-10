@@ -2,18 +2,42 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from opendestinies.export.cover import render_cover_png
-from opendestinies.story.models import POV, Difficulty, Language, SectionLength, Story, StoryStatus, Tone
+from destinies.export.cover import render_cover_png
+from destinies.story.models import (
+    POV,
+    Difficulty,
+    Language,
+    SectionLength,
+    Story,
+    StoryStatus,
+    Tone,
+)
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _story(language: Language = Language.EN) -> Story:
     return Story(
-        id="x", user_id=1, title="The Harbour Key", genre="mystery", seed=None, protagonist=None,
-        language=language, pov=POV.THIRD, tone=Tone.BALANCED, difficulty=Difficulty.BALANCED,
-        section_length=SectionLength.SHORT, status=StoryStatus.ENDED, synopsis="", codex_json="{}",
-        cover_seed=3, turn_count=1, word_count=1, created_at=NOW, updated_at=NOW, ended_at=None,
+        id="x",
+        user_id=1,
+        title="The Harbour Key",
+        genre="mystery",
+        seed=None,
+        protagonist=None,
+        language=language,
+        pov=POV.THIRD,
+        tone=Tone.BALANCED,
+        difficulty=Difficulty.BALANCED,
+        section_length=SectionLength.SHORT,
+        status=StoryStatus.ENDED,
+        synopsis="",
+        codex_json="{}",
+        cover_seed=3,
+        turn_count=1,
+        word_count=1,
+        created_at=NOW,
+        updated_at=NOW,
+        ended_at=None,
     )
 
 

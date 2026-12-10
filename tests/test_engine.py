@@ -4,16 +4,16 @@ from datetime import UTC, datetime
 
 import pytest
 
-from opendestinies.config import ProviderSpec
-from opendestinies.db.repository import Repository
-from opendestinies.llm.errors import ProviderStreamError
-from opendestinies.llm.fake import fake_setup
-from opendestinies.llm.health import HealthRegistry
-from opendestinies.llm.ratelimit import RateLimiter
-from opendestinies.llm.router import LlmRouter, RouterConfig
-from opendestinies.llm.types import ChatRequest, StreamEvent, TextDelta
-from opendestinies.story.engine import EngineConfig, StoryEngine, UndoUnavailableError
-from opendestinies.story.models import (
+from destinies.config import ProviderSpec
+from destinies.db.repository import Repository
+from destinies.llm.errors import ProviderStreamError
+from destinies.llm.fake import fake_setup
+from destinies.llm.health import HealthRegistry
+from destinies.llm.ratelimit import RateLimiter
+from destinies.llm.router import LlmRouter, RouterConfig
+from destinies.llm.types import ChatRequest, StreamEvent, TextDelta
+from destinies.story.engine import EngineConfig, StoryEngine, UndoUnavailableError
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,

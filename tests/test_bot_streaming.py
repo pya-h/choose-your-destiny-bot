@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from aiogram.exceptions import TelegramRetryAfter
 
-from opendestinies.bot.streaming import (
+from destinies.bot.streaming import (
     MAX_TELEGRAM_CHARS,
     StreamingMessage,
     _retry,  # pyright: ignore[reportPrivateUsage]

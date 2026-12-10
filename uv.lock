@@ -947,7 +947,7 @@ wheels = [
 ]
 
 [[package]]
-name = "opendestinies"
+name = "destinies"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

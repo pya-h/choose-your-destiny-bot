@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from typing import cast
 
-from opendestinies.bot.app import build_dispatcher
-from opendestinies.db.repository import Repository
-from opendestinies.llm.router import LlmRouter
-from opendestinies.story.engine import EngineConfig, StoryEngine
+from destinies.bot.app import build_dispatcher
+from destinies.db.repository import Repository
+from destinies.llm.router import LlmRouter
+from destinies.story.engine import EngineConfig, StoryEngine
 
 
 def _engine(repository: Repository) -> StoryEngine:

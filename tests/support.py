@@ -6,13 +6,13 @@ from collections.abc import Mapping
 
 from pydantic import SecretStr
 
-from opendestinies.config import (
+from destinies.config import (
     ModelRegistry,
     ProviderSpec,
     RegisteredModel,
     Settings,
 )
-from opendestinies.story.models import ProviderModel
+from destinies.story.models import ProviderModel
 
 
 def settings_with(**overrides: object) -> Settings:

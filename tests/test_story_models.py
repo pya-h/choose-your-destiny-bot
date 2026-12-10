@@ -1,6 +1,6 @@
 import pytest
 
-from opendestinies.story.models import (
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,

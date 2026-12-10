@@ -1,13 +1,12 @@
-# OpenDestinies
+# Destinies
 
 An AI-narrated, open-ended interactive story bot for Telegram. You pick a genre,
 the bot writes a scene, and you type whatever you want to do next. There are no
 fixed choice lists and no "press 1 to attack": the narrator reacts to free-form
 actions, one short section at a time.
 
-**Status: scaffold.** The design is complete and the code is being built phase by
-phase. Nothing below is playable yet; this file will only list features once they
-exist and are tested.
+**Status: playable.** Phases 0-12 are implemented and tested except the daily
+challenge, the quote card and FTS5 search; those stay out of this list.
 
 ## Requirements
 
@@ -15,12 +14,25 @@ exist and are tested.
 - [uv](https://docs.astral.sh/uv/)
 - Pango/Cairo system libraries for PDF export (needed from the export phase on)
 
-## Quick start (once the bot exists)
+## Features
+
+- Free-form actions with off-story actions rejected; one short section at a time.
+- Streaming story sections (typing effect), undo, recap ("Previously on…").
+- Suggest, Surprise me, Codex.
+- Typographic cover image (PNG; embedded in PDF/EPUB exports).
+- Achievements: first story, first ending, genre explorer, 50 turns, 10k words,
+  brutal survivor; `/achievements` lists them.
+- Exports: PDF, EPUB, Markdown, TXT.
+- Six languages (English, Persian, Dutch, Spanish, German, French); Persian is RTL.
+- Provider fallback chain (Gemini, Groq, OpenRouter, Cloudflare, Ollama) with
+  per-provider rate limits and health checks.
+
+## Quick start
 
 ```sh
 cp .env.example .env    # fill in TELEGRAM_BOT_TOKEN and one provider key
 uv sync
-uv run python -m opendestinies
+uv run python -m destinies
 ```
 
 ## Development
@@ -37,12 +49,12 @@ make check      # lint + typecheck + test
 
 | Path | Purpose |
 |---|---|
-| `opendestinies/` | bot package |
-| `opendestinies/bot/` | aiogram wiring, routers, streaming edits |
-| `opendestinies/llm/` | OpenAI-compatible streaming client and provider router |
-| `opendestinies/story/` | story state, prompts, context assembly |
-| `opendestinies/db/` | SQLite connection, migrations, queries |
-| `opendestinies/export/` | PDF, EPUB, Markdown and TXT output |
+| `destinies/` | bot package |
+| `destinies/bot/` | aiogram wiring, routers, streaming edits |
+| `destinies/llm/` | OpenAI-compatible streaming client and provider router |
+| `destinies/story/` | story state, prompts, context assembly |
+| `destinies/db/` | SQLite connection, migrations, queries |
+| `destinies/export/` | PDF, EPUB, Markdown and TXT output |
 | `tests/` | unit and integration tests |
 
 ## License

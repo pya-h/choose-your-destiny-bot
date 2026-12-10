@@ -1,9 +1,9 @@
 import pytest
 
-from opendestinies import __version__
-from opendestinies.cli import NOT_WIRED_EXIT, main, parse_args
-from opendestinies.llm.fake import DRY_RUN_STORY
-from opendestinies.logging_setup import LogFormat, LogLevel
+from destinies import __version__
+from destinies.cli import NOT_WIRED_EXIT, main, parse_args
+from destinies.llm.fake import DRY_RUN_STORY
+from destinies.logging_setup import LogFormat, LogLevel
 
 
 def test_version_prints_package_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -50,8 +50,8 @@ def test_main_wires_logging_with_configured_secrets(monkeypatch: pytest.MonkeyPa
     def record(*args: object) -> None:
         calls.append(args)
 
-    monkeypatch.setattr("opendestinies.cli.Settings", FakeSettings)
-    monkeypatch.setattr("opendestinies.cli.setup_logging", record)
+    monkeypatch.setattr("destinies.cli.Settings", FakeSettings)
+    monkeypatch.setattr("destinies.cli.setup_logging", record)
 
     assert main(["--dry-run"]) == 0
     assert len(calls) == 1

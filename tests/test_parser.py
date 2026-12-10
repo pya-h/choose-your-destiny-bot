@@ -1,6 +1,6 @@
 import json
 
-from opendestinies.llm.parser import (
+from destinies.llm.parser import (
     DestinyMeta,
     MetaParser,
     MetaStatus,

@@ -1,6 +1,6 @@
 import pytest
 
-from opendestinies.bot.callbacks import MAX_CALLBACK_BYTES, decode, encode
+from destinies.bot.callbacks import MAX_CALLBACK_BYTES, decode, encode
 
 
 def test_round_trip() -> None:

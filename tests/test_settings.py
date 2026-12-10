@@ -8,13 +8,13 @@ from typing import cast
 
 import pytest
 
-from opendestinies.bot.callbacks import encode
-from opendestinies.bot.i18n import translator_for
-from opendestinies.bot.routers import settings as settings_router
-from opendestinies.bot.routers.story_setup import _setup_from  # pyright: ignore[reportPrivateUsage]
-from opendestinies.db.repository import Repository
-from opendestinies.llm.health import HealthRegistry
-from opendestinies.story.models import (
+from destinies.bot.callbacks import encode
+from destinies.bot.i18n import translator_for
+from destinies.bot.routers import settings as settings_router
+from destinies.bot.routers.story_setup import _setup_from  # pyright: ignore[reportPrivateUsage]
+from destinies.db.repository import Repository
+from destinies.llm.health import HealthRegistry
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,
@@ -236,7 +236,7 @@ async def test_data_export_contains_only_the_requesting_user(repository: Reposit
 
     await repository.create_story(_story(story_id="s1", user_id=1, status=StoryStatus.ACTIVE))
     await repository.create_story(_story(story_id="s2", user_id=2, status=StoryStatus.ACTIVE))
-    from opendestinies.story.models import TurnKind
+    from destinies.story.models import TurnKind
 
     await repository.append_turn("s1", 1, TurnKind.OPENING, "User one secret.", None, NOW)
     await repository.append_turn("s2", 1, TurnKind.OPENING, "User two secret.", None, NOW)
@@ -264,7 +264,7 @@ def json_dumps(value: object) -> str:
 
 async def test_delete_all_data_with_confirmation(repository: Repository) -> None:
     await repository.upsert_user(1, "p", "P", NOW)
-    from opendestinies.story.models import StoryStatus, TurnKind
+    from destinies.story.models import StoryStatus, TurnKind
     from tests.test_endings import _story  # pyright: ignore[reportPrivateUsage]
 
     story = _story(status=StoryStatus.ACTIVE, story_id="s1", user_id=1)
@@ -311,8 +311,8 @@ async def test_language_change_keeps_existing_story_language(repository: Reposit
 async def test_streaming_off_sends_final_only(monkeypatch: pytest.MonkeyPatch) -> None:
     from aiogram import Bot
 
-    from opendestinies.bot.routers import play
-    from opendestinies.llm.types import TextDelta
+    from destinies.bot.routers import play
+    from destinies.llm.types import TextDelta
     from tests.test_play import FakeTransport, _patch_transport, _result  # pyright: ignore[reportPrivateUsage]
 
     transport = FakeTransport()

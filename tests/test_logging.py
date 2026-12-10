@@ -2,12 +2,12 @@ import json
 import logging
 import sys
 
-from opendestinies.logging_setup import ConsoleFormatter, JsonFormatter, redact
+from destinies.logging_setup import ConsoleFormatter, JsonFormatter, redact
 
 
 def _record(message: str, **extra: object) -> logging.LogRecord:
     record = logging.LogRecord(
-        name="opendestinies.test",
+        name="destinies.test",
         level=logging.INFO,
         pathname=__file__,
         lineno=1,
@@ -31,7 +31,7 @@ def test_json_formatter_keeps_structured_fields() -> None:
     assert payload["provider"] == "gemini"
     assert payload["chars"] == 42
     assert payload["level"] == "INFO"
-    assert payload["logger"] == "opendestinies.test"
+    assert payload["logger"] == "destinies.test"
 
 
 def test_json_formatter_includes_exception() -> None:
@@ -66,13 +66,13 @@ def test_console_formatter_prints_extras_and_redacts() -> None:
         _record("provider failed", event="llm_failed", provider="groq", detail="hidden-secret")
     )
 
-    assert "opendestinies.test: provider failed" in rendered
+    assert "destinies.test: provider failed" in rendered
     assert "provider=groq" in rendered
     assert "hidden-secret" not in rendered
 
 
 def test_telegram_bot_token_redacted_in_urls_and_bot_prefix() -> None:
-    from opendestinies.logging_setup import redact
+    from destinies.logging_setup import redact
 
     token = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk"
     assert len(token.split(":", 1)[1]) >= 30

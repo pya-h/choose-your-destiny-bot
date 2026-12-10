@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from opendestinies.story.codex import derive_codex_report
-from opendestinies.story.models import (
+from destinies.story.codex import derive_codex_report
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,

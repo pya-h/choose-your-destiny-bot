@@ -3,17 +3,17 @@ from collections.abc import AsyncGenerator
 
 import pytest
 
-from opendestinies.config import ProviderSpec
-from opendestinies.llm.errors import (
+from destinies.config import ProviderSpec
+from destinies.llm.errors import (
     AllProvidersFailedError,
     ProviderHTTPError,
     ProviderStreamError,
     ProviderTimeoutError,
 )
-from opendestinies.llm.health import HealthRegistry, HealthStatus
-from opendestinies.llm.ratelimit import RateLimiter
-from opendestinies.llm.router import LlmRouter, RouterConfig
-from opendestinies.llm.types import (
+from destinies.llm.health import HealthRegistry, HealthStatus
+from destinies.llm.ratelimit import RateLimiter
+from destinies.llm.router import LlmRouter, RouterConfig
+from destinies.llm.types import (
     ChatMessage,
     ChatRequest,
     StreamEvent,
@@ -22,7 +22,7 @@ from opendestinies.llm.types import (
     TokenUsage,
     UsageReport,
 )
-from opendestinies.story.models import ProviderModel
+from destinies.story.models import ProviderModel
 from tests.support import provider_spec, registry_of
 
 GEMINI = ProviderModel("gemini", "gemini-model")
@@ -167,7 +167,7 @@ async def test_rate_limit_moves_on_without_retrying(
         }
     )
 
-    with caplog.at_level(logging.WARNING, logger="opendestinies.llm.router"):
+    with caplog.at_level(logging.WARNING, logger="destinies.llm.router"):
         await harness.collect()
 
     assert harness.client.calls == [("gemini", "gemini-model"), ("groq", "groq-model")]

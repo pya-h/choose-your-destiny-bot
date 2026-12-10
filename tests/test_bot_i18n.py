@@ -1,10 +1,10 @@
 import json
 from pathlib import Path
 
-from opendestinies.bot.i18n import available_keys, translator_for
-from opendestinies.story.models import Language
+from destinies.bot.i18n import available_keys, translator_for
+from destinies.story.models import Language
 
-I18N_DIR = Path("opendestinies/assets/i18n")
+I18N_DIR = Path("destinies/assets/i18n")
 LANGUAGES = [language.value for language in Language]
 
 

@@ -1,12 +1,12 @@
-from opendestinies.story.genres import (
+from destinies.story.genres import (
     all_genres,
     genre_hint,
     genre_label,
     random_genre,
     sanitize_custom_genre,
 )
-from opendestinies.story.models import Language
-from opendestinies.story.text import MAX_CUSTOM_GENRE_LENGTH
+from destinies.story.models import Language
+from destinies.story.text import MAX_CUSTOM_GENRE_LENGTH
 
 
 def test_twelve_genres_with_unique_localized_labels() -> None:

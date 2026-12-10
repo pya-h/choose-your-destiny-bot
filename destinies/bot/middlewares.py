@@ -1,0 +1,115 @@
+"""User loading, per-user locks and a handler error boundary."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from aiogram import BaseMiddleware
+from aiogram.types import CallbackQuery, Message, TelegramObject
+from aiogram.types import User as TelegramUser
+
+from destinies.bot.i18n import translator_for
+from destinies.db.repository import Repository
+from destinies.story.models import User
+from destinies.timeutil import utc_now
+
+logger = logging.getLogger(__name__)
+
+type Handler = Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]]
+
+
+class UserMiddleware(BaseMiddleware):
+    """Create/refresh the user, expose `user`, `translator`, `lock`."""
+
+    def __init__(self, repository: Repository) -> None:
+        self._repository = repository
+        self._locks: dict[int, asyncio.Lock] = {}
+
+    async def __call__(self, handler: Handler, event: TelegramObject, data: dict[str, Any]) -> Any:
+        from_user = _event_from_user(event)
+        if from_user is None:
+            return await handler(event, data)
+        user_id = from_user.id
+        username = from_user.username
+        first_name = from_user.first_name
+        user: User = await self._repository.upsert_user(user_id, username, first_name, utc_now())
+        lock = self._locks.setdefault(user_id, asyncio.Lock())
+        data["user"] = user
+        data["repository"] = self._repository
+        data["lock"] = lock
+        data["translator"] = translator_for(user.preferences.language)
+        return await handler(event, data)
+
+
+class ErrorBoundaryMiddleware(BaseMiddleware):
+    """Log handler errors; reply with a localized friendly message."""
+
+    async def __call__(self, handler: Handler, event: TelegramObject, data: dict[str, Any]) -> Any:
+        try:
+            return await handler(event, data)
+        except Exception:
+            logger.exception(
+                "handler failed",
+                extra={
+                    "event": "handler_error",
+                    "update_type": type(event).__name__,
+                    "user_id": _user_id(event),
+                },
+            )
+            await _respond(event, data)
+            return None
+
+
+def _event_from_user(event: TelegramObject) -> TelegramUser | None:
+    direct = getattr(event, "from_user", None)
+    if isinstance(direct, TelegramUser):
+        return direct
+    for attr in ("message", "edited_message", "callback_query", "business_message"):
+        inner = getattr(event, attr, None)
+        if inner is not None:
+            found = getattr(inner, "from_user", None)
+            if isinstance(found, TelegramUser):
+                return found
+    return None
+
+
+def _user_id(event: TelegramObject) -> int | None:
+    from_user = _event_from_user(event)
+    return None if from_user is None else from_user.id
+
+
+async def _respond(event: TelegramObject, data: dict[str, Any]) -> None:
+    translator = data.get("translator")
+    text = translator.t("error_generic") if translator is not None else "Please try again."
+    try:
+        incoming_message = _incoming_message(event)
+        if incoming_message is not None:
+            await incoming_message.answer(text)
+            return
+        callback = _incoming_callback(event)
+        if callback is not None:
+            await callback.answer(text, show_alert=True)
+            if isinstance(callback.message, Message):
+                await callback.message.answer(text)
+    except Exception:
+        logger.warning("failed to deliver error reply", extra={"event": "error_reply_failed"})
+
+
+def _incoming_message(event: TelegramObject) -> Message | None:
+    if isinstance(event, Message):
+        return event
+    for attr in ("message", "edited_message"):
+        inner = getattr(event, attr, None)
+        if isinstance(inner, Message):
+            return inner
+    return None
+
+
+def _incoming_callback(event: TelegramObject) -> CallbackQuery | None:
+    if isinstance(event, CallbackQuery):
+        return event
+    inner = getattr(event, "callback_query", None)
+    return inner if isinstance(inner, CallbackQuery) else None

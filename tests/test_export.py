@@ -6,10 +6,10 @@ from typing import cast
 
 import pytest
 
-from opendestinies.bot.i18n import translator_for
-from opendestinies.export.html import render_html
-from opendestinies.export.text import render_markdown, render_txt
-from opendestinies.story.models import (
+from destinies.bot.i18n import translator_for
+from destinies.export.html import render_html
+from destinies.export.text import render_markdown, render_txt
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,
@@ -144,7 +144,7 @@ def test_txt_reconstruction() -> None:
 
 async def test_pdf_page_count_positive_when_available() -> None:
     try:
-        from opendestinies.export.pdf import render_pdf
+        from destinies.export.pdf import render_pdf
     except Exception as exc:  # pragma: no cover
         pytest.skip(f"weasyprint unavailable: {exc}")
 
@@ -165,7 +165,7 @@ async def test_pdf_page_count_positive_when_available() -> None:
 
 
 async def test_epub_spine_and_metadata() -> None:
-    from opendestinies.export.epub import render_epub_async
+    from destinies.export.epub import render_epub_async
 
     story = _story(language=Language.FA, title="کلید بندر")
     epub_bytes = await render_epub_async(story, _turns(), display_name="Mara")
@@ -187,7 +187,7 @@ async def test_epub_spine_and_metadata() -> None:
 
 
 def test_sanitized_filename() -> None:
-    from opendestinies.bot.routers.export import sanitized_filename
+    from destinies.bot.routers.export import sanitized_filename
 
     assert sanitized_filename("The Harbour Key!", "pdf") == "the-harbour-key.pdf"
     assert sanitized_filename("کلید بندر", "txt") == "story.txt"
@@ -198,8 +198,8 @@ def test_sanitized_filename() -> None:
 async def test_export_delivery_sends_document_with_size(repository: object) -> None:
     from aiogram import Bot
 
-    from opendestinies.bot.routers.export import _send_export  # pyright: ignore[reportPrivateUsage]
-    from opendestinies.db.repository import Repository
+    from destinies.bot.routers.export import _send_export  # pyright: ignore[reportPrivateUsage]
+    from destinies.db.repository import Repository
     from tests.bot_support import make_message
 
     repo = cast("Repository", repository)
@@ -233,7 +233,7 @@ async def test_export_delivery_sends_document_with_size(repository: object) -> N
 
 
 def test_format_size() -> None:
-    from opendestinies.bot.routers.export import _format_size  # pyright: ignore[reportPrivateUsage]
+    from destinies.bot.routers.export import _format_size  # pyright: ignore[reportPrivateUsage]
 
     assert _format_size(512) == "512 B"
     assert _format_size(2048) == "2.0 KB"

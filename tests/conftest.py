@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from opendestinies.db.connection import Database
-from opendestinies.db.migrations import apply_migrations
-from opendestinies.db.repository import Repository
+from destinies.db.connection import Database
+from destinies.db.migrations import apply_migrations
+from destinies.db.repository import Repository
 
 
 @pytest.fixture

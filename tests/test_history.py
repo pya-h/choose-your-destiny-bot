@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from opendestinies.bot.i18n import translator_for
-from opendestinies.bot.routers.history import (
+from destinies.bot.i18n import translator_for
+from destinies.bot.routers.history import (
     PAGE_SIZE,
     _decode_cursor,  # pyright: ignore[reportPrivateUsage]
     _encode_cursor,  # pyright: ignore[reportPrivateUsage]
@@ -15,8 +15,8 @@ from opendestinies.bot.routers.history import (
     _story_view,  # pyright: ignore[reportPrivateUsage]
     show_stories,
 )
-from opendestinies.db.repository import Repository
-from opendestinies.story.models import (
+from destinies.db.repository import Repository
+from destinies.story.models import (
     POV,
     Difficulty,
     Language,
@@ -87,7 +87,7 @@ async def _make(repository: Repository, story: Story) -> None:
 
 def test_cursor_round_trip() -> None:
     story = _story("abc123", updated_at=NOW)
-    from opendestinies.story.models import StoryCursor
+    from destinies.story.models import StoryCursor
 
     cursor = StoryCursor.after(story)
     encoded = _encode_cursor(cursor)
@@ -277,8 +277,8 @@ async def test_current_streak(repository: Repository) -> None:
 async def test_undo_refused_when_finished(repository: Repository) -> None:
     from typing import cast
 
-    from opendestinies.llm.router import LlmRouter
-    from opendestinies.story.engine import EngineConfig, StoryEngine, UndoUnavailableError
+    from destinies.llm.router import LlmRouter
+    from destinies.story.engine import EngineConfig, StoryEngine, UndoUnavailableError
 
     engine = StoryEngine(
         repository, cast("LlmRouter", object()), EngineConfig(context_tokens=1_000)
