@@ -288,6 +288,17 @@ async def test_delete_removes_story_and_turns(repository: Repository) -> None:
     assert await repository.get_active_story(1) is None
 
 
+async def test_abandoned_stories_do_not_count_as_finished(repository: Repository) -> None:
+    await repository.upsert_user(1, "p", "P", NOW)
+    await _make(repository, _story("a", status=StoryStatus.ENDED))
+    await _make(repository, _story("b", status=StoryStatus.ABANDONED))
+
+    stats = await repository.story_stats(1)
+
+    assert stats.stories_started == 2
+    assert stats.stories_finished == 1
+
+
 async def test_stats_aggregate_matches_a_seeded_fixture(repository: Repository) -> None:
     await repository.upsert_user(1, "p", "P", NOW)
     await _make(

@@ -453,7 +453,8 @@ class Repository:
             "SELECT COUNT(*) AS value FROM stories WHERE user_id = ?", (user_id,)
         )
         finished = await scalar(
-            "SELECT COUNT(*) AS value FROM stories WHERE user_id = ? AND status != 'active'",
+            "SELECT COUNT(*) AS value FROM stories "
+            "WHERE user_id = ? AND status IN ('ended', 'game_over')",
             (user_id,),
         )
         total_turns = await scalar(

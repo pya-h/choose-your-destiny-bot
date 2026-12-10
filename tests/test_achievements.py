@@ -104,6 +104,18 @@ async def test_first_ending_unlocks(repository_with_user: Repository) -> None:
     assert "first_ending" in unlocked
 
 
+async def test_abandoned_story_does_not_unlock_first_ending(
+    repository_with_user: Repository,
+) -> None:
+    story = _story(status=StoryStatus.ABANDONED)
+    await repository_with_user.create_story(story)
+    unlocked = await evaluate_achievements(
+        repository_with_user, story.user_id, story, persisted=True
+    )
+    assert "first_story" in unlocked
+    assert "first_ending" not in unlocked
+
+
 async def test_genre_explorer_unlocks(repository_with_user: Repository) -> None:
     for genre in all_genres():
         await repository_with_user.create_story(_story(story_id=genre.value, genre=genre.value))
