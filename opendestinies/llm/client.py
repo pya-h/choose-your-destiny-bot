@@ -1,0 +1,227 @@
+"""OpenAI-compatible chat client with manual SSE streaming."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from collections.abc import AsyncGenerator, Iterator
+from typing import Protocol, cast
+
+import httpx
+
+from opendestinies import __version__
+from opendestinies.config import ProviderSpec
+from opendestinies.llm.errors import (
+    ProviderHTTPError,
+    ProviderStreamError,
+    ProviderTimeoutError,
+)
+from opendestinies.llm.types import (
+    ChatMessage,
+    ChatRequest,
+    StreamEvent,
+    TextDelta,
+    TokenUsage,
+    UsageReport,
+)
+
+_DONE = "[DONE]"
+_MAX_ERROR_BODY = 300
+_WRITE_TIMEOUT_SECONDS = 30.0
+
+
+class LlmClient(Protocol):
+    def stream_chat(
+        self, spec: ProviderSpec, model: str, request: ChatRequest
+    ) -> AsyncGenerator[StreamEvent, None]: ...
+
+    async def probe(self, spec: ProviderSpec, model: str) -> None: ...
+
+
+class OpenAICompatibleClient:
+    def __init__(
+        self,
+        *,
+        connect_timeout: float = 10.0,
+        read_timeout: float = 120.0,
+        total_timeout: float = 180.0,
+        probe_timeout: float = 10.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._total_timeout = total_timeout
+        self._probe_timeout = probe_timeout
+        self._client = httpx.AsyncClient(
+            timeout=httpx.Timeout(
+                connect=connect_timeout,
+                read=read_timeout,
+                write=_WRITE_TIMEOUT_SECONDS,
+                pool=connect_timeout,
+            ),
+            transport=transport,
+            headers={"User-Agent": f"OpenDestinies/{__version__}"},
+        )
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def stream_chat(
+        self, spec: ProviderSpec, model: str, request: ChatRequest
+    ) -> AsyncGenerator[StreamEvent, None]:
+        url = f"{spec.base_url.rstrip('/')}/chat/completions"
+        deadline = time.monotonic() + self._total_timeout
+        received_text = False
+        try:
+            async with self._client.stream(
+                "POST",
+                url,
+                json=_request_body(model, request, spec),
+                headers=_auth_headers(spec),
+            ) as response:
+                if response.status_code >= 400:
+                    raw = await response.aread()
+                    raise _http_error(spec.name, response, raw)
+                async for line in response.aiter_lines():
+                    if time.monotonic() > deadline:
+                        raise ProviderTimeoutError(
+                            spec.name,
+                            f"stream exceeded {self._total_timeout:.0f}s",
+                        )
+                    payload = _sse_data(line)
+                    if payload is None or not payload:
+                        continue
+                    if payload == _DONE:
+                        break
+                    for event in _parse_payload(spec.name, payload):
+                        if isinstance(event, TextDelta):
+                            received_text = True
+                        yield event
+        except httpx.TimeoutException as exc:
+            raise ProviderTimeoutError(spec.name, "request timed out") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderStreamError(spec.name, f"connection failed: {exc}") from exc
+
+        if not received_text:
+            raise ProviderStreamError(spec.name, "provider returned no text")
+
+    async def probe(self, spec: ProviderSpec, model: str) -> None:
+        try:
+            async with asyncio.timeout(self._probe_timeout):
+                if spec.supports_models_endpoint:
+                    response = await self._client.get(
+                        f"{spec.base_url.rstrip('/')}/models",
+                        headers=_auth_headers(spec),
+                    )
+                    if response.status_code >= 400:
+                        raise _http_error(spec.name, response, response.content)
+                    return
+                request = ChatRequest(
+                    messages=(ChatMessage(role="user", content="ping"),),
+                    temperature=0.0,
+                    max_tokens=1,
+                )
+                stream = self.stream_chat(spec, model, request)
+                try:
+                    await anext(stream)
+                except StopAsyncIteration as exc:
+                    raise ProviderStreamError(spec.name, "probe returned no response") from exc
+                finally:
+                    await stream.aclose()
+        except TimeoutError as exc:
+            raise ProviderTimeoutError(spec.name, "probe timed out") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderStreamError(spec.name, f"probe failed: {exc}") from exc
+
+
+def _request_body(model: str, request: ChatRequest, spec: ProviderSpec) -> dict[str, object]:
+    body: dict[str, object] = {
+        "model": model,
+        "messages": [
+            {"role": message.role, "content": message.content} for message in request.messages
+        ],
+        "stream": True,
+        "temperature": request.temperature,
+    }
+    if request.max_tokens is not None:
+        body["max_tokens"] = request.max_tokens
+    for key, value in spec.extra_body.items():
+        body.setdefault(key, value)
+    return body
+
+
+def _auth_headers(spec: ProviderSpec) -> dict[str, str]:
+    if spec.api_key is None:
+        return {}
+    return {"Authorization": f"Bearer {spec.api_key.get_secret_value()}"}
+
+
+def _sse_data(line: str) -> str | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith(":") or not stripped.startswith("data:"):
+        return None
+    return stripped[len("data:") :].strip()
+
+
+def _parse_payload(provider: str, payload: str) -> Iterator[StreamEvent]:
+    try:
+        raw: object = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise ProviderStreamError(provider, f"malformed stream chunk: {exc.msg}") from exc
+    document = _as_mapping(raw)
+    if document is None:
+        raise ProviderStreamError(provider, "stream chunk is not a JSON object")
+
+    choices = _as_list(document.get("choices"))
+    if choices:
+        first = _as_mapping(choices[0])
+        if first is not None:
+            delta = _as_mapping(first.get("delta"))
+            if delta is not None:
+                content = delta.get("content")
+                if isinstance(content, str) and content:
+                    yield TextDelta(content)
+
+    usage = _as_mapping(document.get("usage"))
+    if usage is not None:
+        yield UsageReport(
+            TokenUsage(
+                prompt_tokens=_optional_int(usage.get("prompt_tokens")),
+                completion_tokens=_optional_int(usage.get("completion_tokens")),
+                total_tokens=_optional_int(usage.get("total_tokens")),
+            )
+        )
+
+
+def _as_mapping(value: object) -> dict[str, object] | None:
+    if not isinstance(value, dict):
+        return None
+    return cast("dict[str, object]", value)
+
+
+def _as_list(value: object) -> list[object] | None:
+    if not isinstance(value, list):
+        return None
+    return cast("list[object]", value)
+
+
+def _optional_int(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _http_error(provider: str, response: httpx.Response, raw: bytes) -> ProviderHTTPError:
+    retry_after: float | None = None
+    header = response.headers.get("retry-after")
+    if header is not None:
+        try:
+            retry_after = float(header)
+        except ValueError:
+            retry_after = None
+    body = raw[:_MAX_ERROR_BODY].decode("utf-8", "replace").strip()
+    return ProviderHTTPError(
+        provider=provider,
+        status=response.status_code,
+        message=body or response.reason_phrase,
+        retry_after=retry_after,
+    )

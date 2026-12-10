@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TextIO
 
 from opendestinies import __version__
+from opendestinies.llm.fake import fake_setup
+from opendestinies.llm.health import HealthRegistry
+from opendestinies.llm.ratelimit import RateLimiter
+from opendestinies.llm.router import LlmRouter
+from opendestinies.llm.types import ChatMessage, ChatRequest, TextDelta
 
 # distinct from 2 (bad usage) so scripts can tell "not built yet" from "bad flags"
 NOT_WIRED_EXIT = 3
@@ -48,6 +55,28 @@ def parse_args(argv: Sequence[str] | None = None) -> CliOptions:
 
 def main(argv: Sequence[str] | None = None) -> int:
     options = parse_args(argv)
-    mode = "--dry-run" if options.dry_run else "--healthcheck" if options.healthcheck else "polling"
+    if options.dry_run:
+        run_dry_run(sys.stdout)
+        return 0
+    mode = "--healthcheck" if options.healthcheck else "polling"
     sys.stderr.write(f"opendestinies: {mode} mode is not implemented yet\n")
     return NOT_WIRED_EXIT
+
+
+def run_dry_run(out: TextIO) -> None:
+    registry, client = fake_setup()
+    router = LlmRouter(
+        client=client,
+        registry=registry,
+        limiter=RateLimiter(registry.models),
+        health=HealthRegistry(),
+    )
+    request = ChatRequest(messages=(ChatMessage(role="user", content="Begin."),))
+
+    async def stream_story() -> None:
+        async for event in router.stream(request):
+            if isinstance(event, TextDelta):
+                out.write(event.text)
+        out.write("\n")
+
+    asyncio.run(stream_story())

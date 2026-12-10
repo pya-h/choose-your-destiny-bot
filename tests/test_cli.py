@@ -2,6 +2,7 @@ import pytest
 
 from opendestinies import __version__
 from opendestinies.cli import NOT_WIRED_EXIT, main, parse_args
+from opendestinies.llm.fake import DRY_RUN_STORY
 
 
 def test_version_prints_package_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -28,6 +29,13 @@ def test_modes_are_selected() -> None:
     assert parse_args(["--healthcheck"]).healthcheck is True
 
 
-def test_unwired_mode_exits_with_distinct_code(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--dry-run"]) == NOT_WIRED_EXIT
+def test_dry_run_streams_the_scripted_story(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--dry-run"]) == 0
+    assert DRY_RUN_STORY.strip() in capsys.readouterr().out
+
+
+def test_unwired_healthcheck_exits_with_distinct_code(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["--healthcheck"]) == NOT_WIRED_EXIT
     assert "not implemented yet" in capsys.readouterr().err
