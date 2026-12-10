@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 from destinies.llm.prompts import (
@@ -112,6 +113,3 @@ def test_more_than_twelve_facts_are_rendered_up_to_capacity() -> None:
     assert "fact 49" in bible
     rendered_facts = [line for line in bible.splitlines() if line.startswith('- "fact ')]
     assert len(rendered_facts) == MAX_CODEX_FACTS
-
-
-import json  # noqa: E402

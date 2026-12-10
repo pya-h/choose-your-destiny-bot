@@ -38,7 +38,6 @@ def provider_spec(
         rpm=rpm,
         rpd=rpd,
         tpm=tpm,
-        max_output_tokens=100,
         supports_models_endpoint=supports_models_endpoint,
     )
 

@@ -49,13 +49,14 @@ def sanitized_filename(story_title: str, extension: str) -> str:
     return f"{base or 'story'}.{extension}"
 
 
-def export_keyboard(translator: Translator, story_id: str | None = None) -> InlineKeyboardMarkup:
-    buttons: list[InlineKeyboardButton] = []
-    for fmt in _FORMATS:
-        data = encode("story_export", fmt, story_id) if story_id else encode("export", fmt)
-        buttons.append(
-            InlineKeyboardButton(text=translator.t(_FORMAT_KEYS[fmt]), callback_data=data)
+def export_keyboard(translator: Translator, story_id: str) -> InlineKeyboardMarkup:
+    buttons = [
+        InlineKeyboardButton(
+            text=translator.t(_FORMAT_KEYS[fmt]),
+            callback_data=encode("story_export", fmt, story_id),
         )
+        for fmt in _FORMATS
+    ]
     rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -126,32 +127,6 @@ async def cmd_export(
         return
     await message.answer(
         translator.t("settings_export_format"), reply_markup=export_keyboard(translator, story.id)
-    )
-
-
-@router.callback_query(F.data.startswith("1.export."))
-async def on_export(
-    callback: CallbackQuery, translator: Translator, user: User, repository: Repository, bot: Bot
-) -> None:
-    await callback.answer()
-    if not isinstance(callback.message, Message):
-        return
-    parsed = decode(callback.data or "")
-    format_value = parsed.part if parsed is not None else ""
-
-    story = await _pick_story(repository, user.user_id)
-    if story is None:
-        await callback.message.answer(translator.t("no_active_story"))
-        return
-    await _send_export(
-        callback.message,
-        bot,
-        translator,
-        repository,
-        user.user_id,
-        story.id,
-        format_value,
-        user.username or user.first_name,
     )
 
 

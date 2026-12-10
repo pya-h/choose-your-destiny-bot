@@ -176,20 +176,24 @@ async def test_search_limit(repository: Repository) -> None:
 
 def test_fts_migration_populates_existing_turns() -> None:
     import sqlite3
+    from contextlib import closing
 
     from destinies.db.migrations import _SCHEMA_V4  # pyright: ignore[reportPrivateUsage]
 
-    connection = sqlite3.connect(":memory:")
-    connection.execute(
-        "CREATE TABLE turns (id INTEGER PRIMARY KEY, story_id TEXT, kind TEXT, text TEXT)"
-    )
-    connection.execute(
-        "INSERT INTO turns (story_id, kind, text) VALUES ('s1', 'narrator', 'old harbour words')"
-    )
-    for statement in _SCHEMA_V4:
-        connection.execute(statement)
-    match = list(connection.execute("SELECT rowid FROM turns_fts WHERE turns_fts MATCH 'harbour'"))
-    assert len(match) == 1
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.execute(
+            "CREATE TABLE turns (id INTEGER PRIMARY KEY, story_id TEXT, kind TEXT, text TEXT)"
+        )
+        connection.execute(
+            "INSERT INTO turns (story_id, kind, text) "
+            "VALUES ('s1', 'narrator', 'old harbour words')"
+        )
+        for statement in _SCHEMA_V4:
+            connection.execute(statement)
+        match = list(
+            connection.execute("SELECT rowid FROM turns_fts WHERE turns_fts MATCH 'harbour'")
+        )
+        assert len(match) == 1
 
 
 async def test_search_works_on_existing_db_upgrade(repository: Repository) -> None:

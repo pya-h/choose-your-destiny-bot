@@ -52,7 +52,6 @@ def fake_setup(text: str = DRY_RUN_STORY) -> tuple[ModelRegistry, FakeLlmClient]
         rpm=0,
         rpd=0,
         tpm=0,
-        max_output_tokens=600,
     )
     registry = ModelRegistry((RegisteredModel(ProviderModel("fake", "scripted"), spec),))
     return registry, FakeLlmClient(text)

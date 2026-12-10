@@ -70,7 +70,6 @@ def test_smallest_context_tokens_uses_the_registry() -> None:
             rpm=0,
             rpd=0,
             tpm=0,
-            max_output_tokens=100,
         )
 
     first = RegisteredModel(ProviderModel("p", "m"), spec(4_000))

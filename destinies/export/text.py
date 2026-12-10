@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from destinies.export.html import Chapter, _split_chapters  # pyright: ignore[reportPrivateUsage]
+from destinies.export.html import Chapter, split_chapters
 from destinies.story.genres import genre_label
 from destinies.story.models import Story, Turn
 
@@ -10,7 +10,7 @@ _SCENE_BREAK_MARKDOWN = "\n\n* * *\n\n"
 
 
 def render_markdown(story: Story, turns: list[Turn], *, display_name: str | None = None) -> str:
-    chapters = _split_chapters(turns)
+    chapters = split_chapters(turns)
     titles = _chapter_titles(chapters, number_offset=1)
     genre = genre_label(story.genre, story.language)
     parts = [
@@ -32,7 +32,7 @@ def render_markdown(story: Story, turns: list[Turn], *, display_name: str | None
 
 
 def render_txt(story: Story, turns: list[Turn], *, display_name: str | None = None) -> str:
-    chapters = _split_chapters(turns)
+    chapters = split_chapters(turns)
     titles = _chapter_titles(chapters, number_offset=1)
     header = [story.title, ""]
     if display_name:

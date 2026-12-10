@@ -68,7 +68,6 @@ def test_registry_builds_provider_model_pairs() -> None:
     spec = registry.get(ProviderModel("gemini", "flash"))
     assert spec is not None
     assert spec.spec.base_url.startswith("https://generativelanguage")
-    assert spec.spec.max_output_tokens == 600
 
 
 def test_primary_provider_comes_first() -> None:

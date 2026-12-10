@@ -229,7 +229,6 @@ def test_extra_body_cannot_override_core_fields() -> None:
         rpm=0,
         rpd=0,
         tpm=0,
-        max_output_tokens=100,
         extra_body={"temperature": 0.1, "top_p": 0.9},
     )
 
@@ -315,7 +314,6 @@ def test_extra_body_cannot_override_any_core_field() -> None:
         rpm=0,
         rpd=0,
         tpm=0,
-        max_output_tokens=100,
         include_usage=False,
         extra_body={
             "model": "evil",

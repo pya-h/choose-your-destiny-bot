@@ -9,7 +9,7 @@ from pathlib import Path
 from ebooklib import epub
 
 from destinies.bot.i18n import translator_for
-from destinies.export.html import _render_chapter, _split_chapters  # pyright: ignore[reportPrivateUsage]
+from destinies.export.html import render_chapter, split_chapters
 from destinies.story.genres import genre_label
 from destinies.story.models import Story, Turn
 
@@ -32,7 +32,7 @@ def render_epub(story: Story, turns: list[Turn], *, display_name: str | None = N
     translator = translator_for(story.language)
     rtl = story.language.is_rtl
     direction = "rtl" if rtl else "ltr"
-    chapters = _split_chapters(turns)
+    chapters = split_chapters(turns)
     chapter_titles = [
         chapter.title or translator.t("chapter_label", number=index)
         for index, chapter in enumerate(chapters, start=1)
@@ -85,7 +85,7 @@ def render_epub(story: Story, turns: list[Turn], *, display_name: str | None = N
 
     epub_chapters: list[epub.EpubHtml] = []
     for index, chapter in enumerate(chapters, start=1):
-        rendered = _render_chapter(index, chapter, chapter_titles[index - 1])
+        rendered = render_chapter(index, chapter, chapter_titles[index - 1])
         chapter_item = epub.EpubHtml(
             title=chapter_titles[index - 1],
             file_name=f"chapter_{index}.xhtml",

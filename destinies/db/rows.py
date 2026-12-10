@@ -31,15 +31,6 @@ def integer(row: sqlite3.Row, column: str) -> int:
     return value
 
 
-def optional_integer(row: sqlite3.Row, column: str) -> int | None:
-    value: object = row[column]
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"column {column!r} is not an integer")
-    return value
-
-
 def timestamp(row: sqlite3.Row, column: str) -> datetime:
     return from_iso(text(row, column))
 

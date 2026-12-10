@@ -97,7 +97,6 @@ class ProviderSpec:
     rpm: int
     rpd: int
     tpm: int
-    max_output_tokens: int
     supports_models_endpoint: bool = True
     include_usage: bool = True
     extra_body: Mapping[str, object] = field(default_factory=dict[str, object])
@@ -369,7 +368,6 @@ def _provider_spec(settings: Settings, provider: ProviderName) -> ProviderSpec |
         rpm=overrides.get("rpm", defaults.rpm),
         rpd=overrides.get("rpd", defaults.rpd),
         tpm=overrides.get("tpm", defaults.tpm),
-        max_output_tokens=settings.max_output_tokens,
         supports_models_endpoint=defaults.supports_models_endpoint,
         include_usage=provider is not ProviderName.CLOUDFLARE,
         extra_body=settings.extra_body_for(provider),

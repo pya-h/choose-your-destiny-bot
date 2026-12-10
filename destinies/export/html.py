@@ -27,7 +27,7 @@ def narrator_rows(turns: list[Turn] | tuple[Turn, ...]) -> list[Turn]:
     return [turn for turn in turns if turn.kind in _NARRATOR_KINDS and turn.text.strip()]
 
 
-def _split_chapters(turns: list[Turn]) -> list[Chapter]:
+def split_chapters(turns: list[Turn]) -> list[Chapter]:
     chapters: list[Chapter] = [Chapter(title=None)]
     for turn in narrator_rows(turns):
         meta = meta_from_json(turn.meta_json)
@@ -55,7 +55,7 @@ def render_html(story: Story, turns: list[Turn], *, display_name: str | None = N
     translator = translator_for(story.language)
     rtl = story.language.is_rtl
     direction = "rtl" if rtl else "ltr"
-    chapters = _split_chapters(turns)
+    chapters = split_chapters(turns)
     narrator = narrator_rows(turns)
     word_count = sum(len(turn.text.split()) for turn in narrator)
     title = html.escape(story.title)
@@ -76,7 +76,7 @@ def render_html(story: Story, turns: list[Turn], *, display_name: str | None = N
         for index, title_text in enumerate(chapter_titles, start=1)
     )
     chapter_blocks = "\n".join(
-        _render_chapter(index, chapter, chapter_titles[index - 1])
+        render_chapter(index, chapter, chapter_titles[index - 1])
         for index, chapter in enumerate(chapters, start=1)
     )
 
@@ -123,7 +123,7 @@ def _cover_image(story: Story, display_name: str | None) -> str:
     return f'<img class="cover-image" src="data:image/png;base64,{encoded}" alt="">'
 
 
-def _render_chapter(index: int, chapter: Chapter, title: str) -> str:
+def render_chapter(index: int, chapter: Chapter, title: str) -> str:
     heading = html.escape(title)
     inner = '\n<hr class="scene-break">\n'.join(
         _paragraphs(section) for section in chapter.sections

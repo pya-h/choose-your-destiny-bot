@@ -30,27 +30,6 @@ def router_config(settings: Settings) -> RouterConfig:
     )
 
 
-def build_router(
-    settings: Settings, *, registry: ModelRegistry | None = None
-) -> tuple[LlmRouter, OpenAICompatibleClient]:
-    """Construct the router; caller owns the returned client for shutdown."""
-    registry = registry or build_model_registry(settings)
-    client = OpenAICompatibleClient(
-        connect_timeout=settings.llm_connect_timeout_seconds,
-        read_timeout=settings.llm_read_timeout_seconds,
-        total_timeout=settings.llm_total_timeout_seconds,
-        probe_timeout=settings.health_probe_timeout_seconds,
-    )
-    router = build_router_with(
-        client=client,
-        registry=registry,
-        config=router_config(settings),
-        health=HealthRegistry(ttl_seconds=settings.health_cache_seconds),
-        daily_budget=settings.daily_request_budget,
-    )
-    return router, client
-
-
 def build_router_with(
     *,
     client: LlmClient,
