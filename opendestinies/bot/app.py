@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
@@ -44,7 +43,6 @@ async def run_bot(settings: Settings | None = None) -> None:
     bot = Bot(token=settings.telegram_bot_token.get_secret_value())
     dispatcher = build_dispatcher(repository, engine)
 
-    background_tasks: list[asyncio.Task[object]] = []
     try:
         await bot.delete_webhook(drop_pending_updates=settings.drop_pending_updates)
         await onboarding.register_all_commands(bot)
@@ -53,10 +51,10 @@ async def run_bot(settings: Settings | None = None) -> None:
             bot,
             handle_signals=False,
             close_bot_session=False,
+            tasks_shutdown_timeout=5.0,
         )
     finally:
-        for task in background_tasks:
-            task.cancel()
+        await play.cancel_active()
         await bot.session.close()
         await llm_client.aclose()
         await database.close()

@@ -179,6 +179,8 @@ class StoryEngine:
         return self._result(state, generation, persisted=True, turn=saved[0] if saved else None)
 
     async def undo(self, story: Story) -> Story:
+        if story.status.is_finished:
+            raise UndoUnavailableError("story is finished")
         turns = await self._repository.recent_turns(story.id, self._config.context_turns * 2)
         narrators = [turn for turn in turns if turn.kind in _NARRATOR_KINDS]
         if not narrators:

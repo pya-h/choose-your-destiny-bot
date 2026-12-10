@@ -370,5 +370,14 @@ async def on_cancel_plain(callback: CallbackQuery, translator: Translator) -> No
         await target.answer(translator.t("ns_cancelled"))
 
 
+async def cancel_active() -> None:
+    """Cancel in-flight generations; used on shutdown."""
+    tasks = [task for task in _active.values() if not task.done()]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def _message_of(callback: CallbackQuery) -> Message | None:
     return callback.message if isinstance(callback.message, Message) else None
