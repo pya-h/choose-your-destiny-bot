@@ -99,10 +99,58 @@ _SCHEMA_V3: tuple[str, ...] = (
     "ALTER TABLE users ADD COLUMN export_format TEXT NOT NULL DEFAULT 'pdf'",
 )
 
+# fts5 full-text index over turns, kept in sync by triggers; per-user filtering
+# happens in the query by joining stories
+_SCHEMA_V4: tuple[str, ...] = (
+    """
+    CREATE VIRTUAL TABLE turns_fts USING fts5(
+      text,
+      story_id UNINDEXED,
+      kind UNINDEXED
+    )
+    """,
+    """
+    CREATE TRIGGER turns_ai AFTER INSERT ON turns BEGIN
+      INSERT INTO turns_fts(rowid, text, story_id, kind)
+      VALUES (new.id, new.text, new.story_id, new.kind);
+    END
+    """,
+    """
+    CREATE TRIGGER turns_ad AFTER DELETE ON turns BEGIN
+      DELETE FROM turns_fts WHERE rowid = old.id;
+    END
+    """,
+    """
+    CREATE TRIGGER turns_au AFTER UPDATE ON turns BEGIN
+      DELETE FROM turns_fts WHERE rowid = old.id;
+      INSERT INTO turns_fts(rowid, text, story_id, kind)
+      VALUES (new.id, new.text, new.story_id, new.kind);
+    END
+    """,
+    """
+    INSERT INTO turns_fts(rowid, text, story_id, kind)
+    SELECT id, text, story_id, kind FROM turns
+    """,
+)
+
+_SCHEMA_V5: tuple[str, ...] = (
+    """
+    CREATE TABLE daily_attempts (
+      user_id    INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      day        TEXT NOT NULL,
+      story_id   TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, day)
+    )
+    """,
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(version=1, statements=_SCHEMA_V1),
     Migration(version=2, statements=_SCHEMA_V2),
     Migration(version=3, statements=_SCHEMA_V3),
+    Migration(version=4, statements=_SCHEMA_V4),
+    Migration(version=5, statements=_SCHEMA_V5),
 )
 
 

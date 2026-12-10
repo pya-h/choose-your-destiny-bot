@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -75,11 +76,40 @@ class StoryNotFoundError(Exception):
     pass
 
 
+_FTS_TOKEN = re.compile(r"\w+", re.UNICODE)
+
+
+def _fts_query(raw: str) -> str | None:
+    """Build a safe FTS5 MATCH query: each word quoted, implicit AND; None if no tokens."""
+    terms = _FTS_TOKEN.findall(raw)
+    if not terms:
+        return None
+    return " ".join(f'"{term}"' for term in terms)
+
+
 @dataclass(frozen=True, slots=True)
 class PendingTurn:
     kind: TurnKind
     text: str
     meta_json: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DailyAttempt:
+    user_id: int
+    day: str
+    story_id: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class SearchResult:
+    story_id: str
+    story_title: str
+    seq: int
+    kind: TurnKind
+    snippet: str
+    created_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -461,6 +491,77 @@ class Repository:
             (user_id,),
         )
         return tuple(_achievement_from_row(row) for row in rows_)
+
+    async def get_daily_attempt(self, user_id: int, day: str) -> DailyAttempt | None:
+        row = await self._db.fetch_one(
+            "SELECT user_id, day, story_id, created_at FROM daily_attempts "
+            "WHERE user_id = ? AND day = ?",
+            (user_id, day),
+        )
+        if row is None:
+            return None
+        return DailyAttempt(
+            user_id=rows.integer(row, "user_id"),
+            day=rows.text(row, "day"),
+            story_id=rows.optional_text(row, "story_id"),
+            created_at=rows.timestamp(row, "created_at"),
+        )
+
+    async def record_daily_attempt(
+        self, user_id: int, day: str, story_id: str, *, created_at: datetime
+    ) -> bool:
+        inserted = await self._db.execute(
+            "INSERT OR IGNORE INTO daily_attempts (user_id, day, story_id, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (user_id, day, story_id, to_iso(created_at)),
+        )
+        return inserted > 0
+
+    async def daily_best_turns(self, user_id: int) -> int:
+        row = await self._db.fetch_one(
+            """
+            SELECT COALESCE(MAX(s.turn_count), 0) AS value
+            FROM daily_attempts AS d
+            JOIN stories AS s ON s.id = d.story_id
+            WHERE d.user_id = ?
+            """,
+            (user_id,),
+        )
+        return rows.integer(row, "value") if row is not None else 0
+
+    async def search(self, user_id: int, query: str, limit: int = 20) -> tuple[SearchResult, ...]:
+        match = _fts_query(query)
+        if match is None:
+            return ()
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        rows_ = await self._db.fetch_all(
+            """
+            SELECT t.story_id AS story_id, t.seq AS seq, t.kind AS kind, t.created_at AS created_at,
+                   s.title AS story_title,
+                   snippet(turns_fts, 0, '', '', '…', 24) AS snippet
+            FROM turns_fts
+            JOIN turns AS t ON t.id = turns_fts.rowid
+            JOIN stories AS s ON s.id = t.story_id
+            WHERE turns_fts MATCH ?
+              AND s.user_id = ?
+              AND t.kind IN ('narrator', 'opening')
+            ORDER BY bm25(turns_fts)
+            LIMIT ?
+            """,
+            (match, user_id, limit),
+        )
+        return tuple(
+            SearchResult(
+                story_id=rows.text(row, "story_id"),
+                story_title=rows.text(row, "story_title"),
+                seq=rows.integer(row, "seq"),
+                kind=TurnKind(rows.text(row, "kind")),
+                snippet=rows.text(row, "snippet"),
+                created_at=rows.timestamp(row, "created_at"),
+            )
+            for row in rows_
+        )
 
 
 def _story_parameters(story: Story) -> dict[str, object]:

@@ -193,5 +193,17 @@
   "achievement_10k_words": "10k woorden",
   "achievement_10k_words_desc": "Bereik 10.000 woorden.",
   "achievement_brutal_survivor": "Wrede overlever",
-  "achievement_brutal_survivor_desc": "Maak een wreed verhaal af."
+  "achievement_brutal_survivor_desc": "Maak een wreed verhaal af.",
+  "cmd_daily": "Dagelijkse uitdaging",
+  "cmd_quote": "Citaatkaart",
+  "cmd_search": "Verhalen zoeken",
+  "daily_title": "Dagelijkse uitdaging",
+  "daily_intro": "Iedereen speelt vandaag dezelfde uitdaging.\n\nGenre: {genre}\nPremise: {premise}",
+  "daily_already_done": "Je hebt de uitdaging van vandaag al gespeeld. Kom morgen terug!",
+  "daily_best_turns": "Jouw beste dagelijkse ronde: {n} beurten",
+  "quote_pick": "Kies een passage voor een citaatkaart.",
+  "search_prompt": "Gebruik: /search <woorden>",
+  "search_empty": "Geen overeenkomende passages gevonden.",
+  "search_title": "Zoekresultaten",
+  "daily_budget_exhausted": "Het verzoekbudget van vandaag is op. Probeer het morgen opnieuw."
 }

@@ -92,6 +92,10 @@ class Harness:
         return [event async for event in self.router.stream(REQUEST, preferred)]
 
 
+async def _noop_sleep(delay: float) -> None:
+    return None
+
+
 def text(value: str) -> TextDelta:
     return TextDelta(value)
 
@@ -319,3 +323,48 @@ async def test_unknown_pinned_model_falls_back_to_auto_and_reports_it() -> None:
     assert harness.client.calls == [("gemini", "gemini-model")]
     assert isinstance(events[0], StreamStarted)
     assert events[0].fallback_from == missing
+
+
+async def test_daily_request_budget_blocks_after_n_calls_per_day() -> None:
+    from datetime import UTC, datetime
+
+    from destinies.llm.errors import DailyBudgetExceededError
+
+    harness = Harness({"gemini": [[text("ok")]], "groq": [[text("ok")]]})
+    today = [datetime(2026, 12, 11, 9, tzinfo=UTC)]
+    router = LlmRouter(
+        client=harness.client,
+        registry=harness.registry,
+        limiter=harness.limiter,
+        health=harness.health,
+        config=RouterConfig(max_attempts=1, backoff_base_seconds=0.0, backoff_max_seconds=0.0),
+        sleep=_noop_sleep,
+        rng=lambda: 0.0,
+        daily_budget=1,
+        clock=lambda: today[0],
+    )
+
+    async def collect() -> list[StreamEvent]:
+        return [event async for event in router.stream(REQUEST)]
+
+    await collect()
+    with pytest.raises(DailyBudgetExceededError):
+        await collect()
+
+    today[0] = datetime(2026, 12, 12, 9, tzinfo=UTC)  # next UTC day resets
+    await collect()
+
+
+async def test_daily_request_budget_zero_means_unlimited() -> None:
+    harness = Harness({"gemini": [[text("ok")]], "groq": [[text("ok")]]})
+    router = LlmRouter(
+        client=harness.client,
+        registry=harness.registry,
+        limiter=harness.limiter,
+        health=harness.health,
+        sleep=_noop_sleep,
+        rng=lambda: 0.0,
+        daily_budget=0,
+    )
+    for _ in range(5):
+        _events = [event async for event in router.stream(REQUEST)]

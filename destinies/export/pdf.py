@@ -38,15 +38,3 @@ def render_pdf_bytes(html_content: str) -> bytes:
 async def render_pdf(html_content: str) -> bytes:
     async with _render_semaphore:
         return await asyncio.to_thread(render_pdf_bytes, html_content)
-
-
-async def render_pdf_file(html_content: str, destination: Path) -> Path:
-    """Render to a temp file; caller is responsible for cleanup."""
-    payload = await render_pdf(html_content)
-    await asyncio.to_thread(_write_bytes, destination, payload)
-    return destination
-
-
-def _write_bytes(destination: Path, payload: bytes) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_bytes(payload)

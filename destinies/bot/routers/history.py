@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import cast
 
 from aiogram import F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
@@ -21,11 +21,15 @@ from destinies.db.repository import Repository
 from destinies.story.context import narrator_texts
 from destinies.story.genres import genre_label
 from destinies.story.models import StoryCursor, StoryStatus, TurnKind, User
+from destinies.story.text import has_control_characters
 
 router = Router(name="history")
 
 PAGE_SIZE = 5
 _READ_PACE_SECONDS = 0.05
+_SEARCH_RESULTS_LIMIT = 12
+_MAX_SEARCH_QUERY_LENGTH = 200
+_EXCERPT_LENGTH = 60
 
 _NARRATOR_KINDS = {TurnKind.NARRATOR, TurnKind.OPENING}
 _STATUS_KEYS = {
@@ -317,6 +321,54 @@ async def cmd_stats(
 ) -> None:
     await state.clear()
     await _stats(message, translator, user, repository)
+
+
+@router.message(Command("search"))
+async def cmd_search(
+    message: Message,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    state: FSMContext,
+    command: CommandObject,
+) -> None:
+    await state.clear()
+    query = (command.args or "").strip()[:_MAX_SEARCH_QUERY_LENGTH]
+    if not query:
+        await message.answer(translator.t("search_prompt"))
+        return
+    if has_control_characters(query):
+        await message.answer(translator.t("action_invalid"))
+        return
+    results = await repository.search(user.user_id, query, limit=_SEARCH_RESULTS_LIMIT)
+    if not results:
+        await message.answer(translator.t("search_empty"))
+        return
+
+    lines = [translator.t("search_title")]
+    buttons: list[InlineKeyboardButton] = []
+    seen_story_ids: set[str] = set()
+    for result in results:
+        snippet = _excerpt(result.snippet, _EXCERPT_LENGTH)
+        headline = result.story_title
+        lines.append(f"\n• {headline}: {snippet}" if snippet else f"\n• {headline}")
+        if result.story_id not in seen_story_ids:
+            seen_story_ids.add(result.story_id)
+            buttons.append(
+                InlineKeyboardButton(
+                    text=_excerpt(headline, _EXCERPT_LENGTH),
+                    callback_data=encode("story", "read", result.story_id),
+                )
+            )
+    rows = [[button] for button in buttons[:_SEARCH_RESULTS_LIMIT]]
+    await message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+def _excerpt(text: str, limit: int) -> str:
+    collapsed = " ".join(text.split())
+    if len(collapsed) <= limit:
+        return collapsed
+    return collapsed[: limit - 1].rstrip() + "…"
 
 
 def _message_of(callback: CallbackQuery) -> Message | None:

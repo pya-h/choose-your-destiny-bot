@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 
 from aiogram import Bot, F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     BufferedInputFile,
@@ -22,7 +23,12 @@ from destinies.export.epub import render_epub_async
 from destinies.export.html import render_html
 from destinies.export.pdf import render_pdf
 from destinies.export.text import render_markdown, render_txt
-from destinies.story.models import ExportFormat, Story, Turn, User
+from destinies.story.models import ExportFormat, Story, Turn, TurnKind, User
+from destinies.story.text import has_control_characters
+
+_QUOTE_CHOICES = 8
+_MAX_QUOTE_PASSAGE = 600
+_QUOTE_KINDS = {TurnKind.NARRATOR, TurnKind.OPENING}
 
 router = Router(name="export")
 
@@ -182,10 +188,6 @@ async def cmd_cover(
     if story is None:
         await message.answer(translator.t("no_active_story"))
         return
-    import asyncio
-
-    from aiogram.types import BufferedInputFile
-
     from destinies.export.cover import render_cover_png
 
     png = await asyncio.to_thread(
@@ -195,3 +197,109 @@ async def cmd_cover(
     await message.answer_document(
         document, caption=translator.t("export_sent_size", size=_format_size(len(png)))
     )
+
+
+@router.message(Command("quote"))
+async def cmd_quote(
+    message: Message,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    state: FSMContext,
+    command: CommandObject,
+) -> None:
+    await state.clear()
+    story = await _pick_story(repository, user.user_id)
+    if story is None:
+        await message.answer(translator.t("no_active_story"))
+        return
+
+    display_name = user.username or user.first_name
+    args = (command.args or "").strip()
+
+    if args:
+        if has_control_characters(args):
+            await message.answer(translator.t("action_invalid"))
+            return
+        await _send_quote_card(message, translator, story, args[:_MAX_QUOTE_PASSAGE], display_name)
+        return
+
+    narrator = await repository.recent_narrator(story.id, _QUOTE_CHOICES)
+    if not narrator:
+        await message.answer(translator.t("recap_empty"))
+        return
+    buttons = [
+        InlineKeyboardButton(
+            text=_excerpt(turn.text, 48),
+            callback_data=encode("quote", "pick", story.id, str(turn.id)),
+        )
+        for turn in narrator
+    ]
+    await message.answer(
+        translator.t("quote_pick"),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button] for button in buttons]),
+    )
+
+
+@router.callback_query(F.data.startswith("1.quote."))
+async def on_quote_pick(
+    callback: CallbackQuery, translator: Translator, user: User, repository: Repository
+) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    parsed = decode(callback.data or "")
+    if parsed is None or parsed.part != "pick" or len(parsed.parts) < 3:
+        await callback.message.answer(translator.t("ns_stale"))
+        return
+    story_id = parsed.parts[1]
+    try:
+        turn_id = int(parsed.parts[2])
+    except ValueError:
+        await callback.message.answer(translator.t("ns_stale"))
+        return
+    story = await repository.get_story(user.user_id, story_id)
+    if story is None:
+        await callback.message.answer(translator.t("no_active_story"))
+        return
+    turns = await repository.all_turns(story.id)
+    match = next((turn for turn in turns if turn.id == turn_id and turn.kind in _QUOTE_KINDS), None)
+    if match is None:
+        await callback.message.answer(translator.t("ns_stale"))
+        return
+    await _send_quote_card(
+        callback.message,
+        translator,
+        story,
+        match.text[:_MAX_QUOTE_PASSAGE],
+        user.username or user.first_name,
+    )
+
+
+async def _send_quote_card(
+    target: Message,
+    translator: Translator,
+    story: Story,
+    passage: str,
+    display_name: str | None,
+) -> None:
+    from destinies.export.quote_card import QuoteCardStyle, render_quote_card
+
+    style = QuoteCardStyle(
+        language=story.language,
+        title=story.title,
+        attribution=(display_name or "").strip(),
+        seed=story.cover_seed,
+    )
+    payload = await asyncio.to_thread(render_quote_card, passage, style=style)
+    document = BufferedInputFile(payload, filename=sanitized_filename(story.title, "png"))
+    await target.answer_document(
+        document, caption=translator.t("export_sent_size", size=_format_size(len(payload)))
+    )
+
+
+def _excerpt(text: str, limit: int) -> str:
+    collapsed = " ".join(text.split())
+    if len(collapsed) <= limit:
+        return collapsed
+    return collapsed[: limit - 1].rstrip() + "…"

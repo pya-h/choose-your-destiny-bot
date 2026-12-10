@@ -32,6 +32,9 @@ _COMMAND_KEYS = (
     ("export", "cmd_export"),
     ("cover", "cmd_cover"),
     ("achievements", "cmd_achievements"),
+    ("daily", "cmd_daily"),
+    ("quote", "cmd_quote"),
+    ("search", "cmd_search"),
 )
 
 

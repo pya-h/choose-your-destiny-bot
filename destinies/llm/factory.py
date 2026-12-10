@@ -46,6 +46,7 @@ def build_router(
         registry=registry,
         config=router_config(settings),
         health=HealthRegistry(ttl_seconds=settings.health_cache_seconds),
+        daily_budget=settings.daily_request_budget,
     )
     return router, client
 
@@ -56,6 +57,7 @@ def build_router_with(
     registry: ModelRegistry,
     config: RouterConfig | None = None,
     health: HealthRegistry | None = None,
+    daily_budget: int = 0,
 ) -> LlmRouter:
     return LlmRouter(
         client=client,
@@ -63,6 +65,7 @@ def build_router_with(
         limiter=RateLimiter(registry.models),
         health=health or HealthRegistry(),
         config=config or RouterConfig(),
+        daily_budget=daily_budget,
     )
 
 
@@ -88,5 +91,6 @@ def build_stack(settings: Settings, *, registry: ModelRegistry | None = None) ->
         registry=registry,
         config=router_config(settings),
         health=health,
+        daily_budget=settings.daily_request_budget,
     )
     return LlmStack(router=router, client=client, registry=registry, health=health)

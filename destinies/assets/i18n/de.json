@@ -193,5 +193,17 @@
   "achievement_10k_words": "10k Wörter",
   "achievement_10k_words_desc": "Erreiche 10.000 Wörter.",
   "achievement_brutal_survivor": "Brutaler Überlebender",
-  "achievement_brutal_survivor_desc": "Beende eine brutale Geschichte."
+  "achievement_brutal_survivor_desc": "Beende eine brutale Geschichte.",
+  "cmd_daily": "Tägliche Herausforderung",
+  "cmd_quote": "Zitatkarte",
+  "cmd_search": "Geschichten durchsuchen",
+  "daily_title": "Tägliche Herausforderung",
+  "daily_intro": "Heute spielen alle dieselbe Herausforderung.\n\nGenre: {genre}\nVorgabe: {premise}",
+  "daily_already_done": "Du hast die heutige Herausforderung bereits gespielt. Komm morgen wieder!",
+  "daily_best_turns": "Dein bestes Tages-Ergebnis: {n} Züge",
+  "quote_pick": "Wähle eine Passage für eine Zitatkarte.",
+  "search_prompt": "Verwendung: /search <Wörter>",
+  "search_empty": "Keine passenden Passagen gefunden.",
+  "search_title": "Suchergebnisse",
+  "daily_budget_exhausted": "Das heutige Anfragekontingent ist aufgebraucht. Versuche es morgen erneut."
 }

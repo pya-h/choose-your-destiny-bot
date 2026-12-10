@@ -18,6 +18,7 @@ from destinies.bot.i18n import Translator
 from destinies.bot.routers.endings import ending_keyboard, render_ending
 from destinies.bot.streaming import AiogramTransport, StreamingMessage
 from destinies.db.repository import Repository
+from destinies.llm.errors import DAILY_BUDGET_EXCEEDED_MESSAGE
 from destinies.llm.parser import MetaStatus
 from destinies.llm.types import StreamEvent, TextDelta
 from destinies.story.achievements import achievement_for, evaluate_achievements, list_with_status
@@ -199,7 +200,10 @@ async def _deliver(
             await streaming.start()
             result = await run(sink)
             if result.error is not None:
-                footer = translator.t("error_footer")
+                if result.error == DAILY_BUDGET_EXCEEDED_MESSAGE:
+                    footer = translator.t("daily_budget_exhausted")
+                else:
+                    footer = translator.t("error_footer")
             elif result.meta.status is MetaStatus.INVALID:
                 reason = result.meta.reason
                 footer = (

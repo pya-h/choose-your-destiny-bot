@@ -193,5 +193,17 @@
   "achievement_10k_words": "۱۰ هزار کلمه",
   "achievement_10k_words_desc": "۱۰ هزار کلمه برس.",
   "achievement_brutal_survivor": "بازمانده سخت",
-  "achievement_brutal_survivor_desc": "یک داستان سخت را تمام کن."
+  "achievement_brutal_survivor_desc": "یک داستان سخت را تمام کن.",
+  "cmd_daily": "چالش روزانه",
+  "cmd_quote": "کارت نقل‌قول",
+  "cmd_search": "جستجوی داستان‌ها",
+  "daily_title": "چالش روزانه",
+  "daily_intro": "امروز همه یک چالش یکسان دارند.\n\nژانر: {genre}\nمفهوم: {premise}",
+  "daily_already_done": "چالش امروز را بازی کرده‌اید. فردا دوباره سر بزنید!",
+  "daily_best_turns": "بهترین اجرای روزانه شما: {n} نوبت",
+  "quote_pick": "یک گزیده برای ساختن کارت نقل‌قول انتخاب کنید.",
+  "search_prompt": "نحوه استفاده: /search <کلمات>",
+  "search_empty": "هیچ گزیده مطابقی پیدا نشد.",
+  "search_title": "نتایج جستجو",
+  "daily_budget_exhausted": "بودجه درخواست‌های امروز تمام شده است. فردا دوباره تلاش کنید."
 }

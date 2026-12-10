@@ -7,11 +7,13 @@ import logging
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from destinies.config import ModelRegistry, RegisteredModel
 from destinies.llm.client import LlmClient
 from destinies.llm.errors import (
     AllProvidersFailedError,
+    DailyBudgetExceededError,
     ProviderHTTPError,
     ProviderRefusalError,
     ProviderStreamError,
@@ -28,6 +30,7 @@ from destinies.llm.types import (
     UsageReport,
 )
 from destinies.story.models import ProviderModel
+from destinies.timeutil import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +56,8 @@ class LlmRouter:
         config: RouterConfig = RouterConfig(),
         sleep: Sleep = asyncio.sleep,
         rng: Callable[[], float] = random.random,
+        daily_budget: int = 0,
+        clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._client = client
         self._registry = registry
@@ -62,11 +67,24 @@ class LlmRouter:
         self._sleep = sleep
         self._rng = rng
         self._semaphore = asyncio.Semaphore(config.max_concurrent)
+        self._daily_budget = max(0, daily_budget)
+        self._clock = clock
+        self._budget_day: str = ""
+        self._day_requests = 0
 
     async def stream(
         self, request: ChatRequest, preferred: ProviderModel | None = None
     ) -> AsyncIterator[StreamEvent]:
         async with self._semaphore:
+            self._refresh_budget_day()
+            if self._daily_budget > 0:
+                if self._day_requests >= self._daily_budget:
+                    logger.warning(
+                        "daily request budget exhausted",
+                        extra={"event": "daily_budget_exhausted", "requests": self._day_requests},
+                    )
+                    raise DailyBudgetExceededError()
+                self._day_requests += 1
             candidates = self._candidates(preferred)
             failures: list[str] = []
             for index, registered in enumerate(candidates):
@@ -162,6 +180,12 @@ class LlmRouter:
                     )
 
             raise AllProvidersFailedError(failures)
+
+    def _refresh_budget_day(self) -> None:
+        today = self._clock().date().isoformat()
+        if today != self._budget_day:
+            self._budget_day = today
+            self._day_requests = 0
 
     def _candidates(self, preferred: ProviderModel | None) -> tuple[RegisteredModel, ...]:
         auto = self._registry.models

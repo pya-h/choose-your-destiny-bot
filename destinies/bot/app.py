@@ -8,6 +8,7 @@ from aiogram import Bot, Dispatcher
 
 from destinies.bot.middlewares import ErrorBoundaryMiddleware, UserMiddleware
 from destinies.bot.routers import (
+    daily,
     endings,
     export,
     history,
@@ -91,5 +92,6 @@ def build_dispatcher(
     dispatcher.include_router(export.router)
     dispatcher.include_router(history.router)
     dispatcher.include_router(settings.router)
+    dispatcher.include_router(daily.router)
     dispatcher.include_router(menu.router)
     return dispatcher

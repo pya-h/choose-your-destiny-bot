@@ -143,7 +143,6 @@ class Settings(BaseSettings):
     ollama_models: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     database_path: Path = Path("data/destinies.db")
-    export_dir: Path = Path("exports")
 
     log_level: LogLevel = LogLevel.INFO
     log_format: LogFormat = LogFormat.CONSOLE

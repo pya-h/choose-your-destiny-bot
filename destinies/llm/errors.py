@@ -59,3 +59,11 @@ class AllProvidersFailedError(LlmError):
         self.attempts = tuple(attempts)
         detail = "; ".join(self.attempts) if self.attempts else "no provider configured"
         super().__init__(f"all providers failed: {detail}")
+
+
+DAILY_BUDGET_EXCEEDED_MESSAGE = "daily request budget exhausted"
+
+
+class DailyBudgetExceededError(LlmError):
+    def __init__(self) -> None:
+        super().__init__(DAILY_BUDGET_EXCEEDED_MESSAGE)

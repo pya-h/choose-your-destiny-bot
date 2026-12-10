@@ -193,5 +193,17 @@
   "achievement_10k_words": "10k mots",
   "achievement_10k_words_desc": "Atteins 10 000 mots.",
   "achievement_brutal_survivor": "Survivant brutal",
-  "achievement_brutal_survivor_desc": "Termine une histoire brutale."
+  "achievement_brutal_survivor_desc": "Termine une histoire brutale.",
+  "cmd_daily": "Défi du jour",
+  "cmd_quote": "Carte de citation",
+  "cmd_search": "Rechercher des histoires",
+  "daily_title": "Défi du jour",
+  "daily_intro": "Aujourd'hui, tout le monde joue le même défi.\n\nGenre : {genre}\nPrémisse : {premise}",
+  "daily_already_done": "Vous avez déjà joué le défi du jour. Revenez demain !",
+  "daily_best_turns": "Votre meilleur défi quotidien : {n} tours",
+  "quote_pick": "Choisissez un passage pour créer une carte de citation.",
+  "search_prompt": "Utilisation : /search <mots>",
+  "search_empty": "Aucun passage correspondant trouvé.",
+  "search_title": "Résultats de recherche",
+  "daily_budget_exhausted": "Le budget de requêtes du jour est épuisé. Réessayez demain."
 }

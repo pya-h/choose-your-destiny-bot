@@ -1,0 +1,94 @@
+"""Daily challenge: date-seeded genre/premise, one attempt per day, best score."""
+
+from __future__ import annotations
+
+import asyncio
+
+from aiogram import Bot, Router
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.types import Message
+
+from destinies.bot.i18n import Translator
+from destinies.db.repository import Repository
+from destinies.story.daily import daily_challenge
+from destinies.story.engine import StoryEngine
+from destinies.story.genres import genre_label
+from destinies.story.models import StorySetup, User
+from destinies.timeutil import utc_date, utc_now
+
+router = Router(name="daily")
+
+
+@router.message(Command("daily"))
+async def cmd_daily(
+    message: Message,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    engine: StoryEngine,
+    lock: asyncio.Lock,
+    bot: Bot,
+    state: FSMContext,
+) -> None:
+    await state.clear()
+    day = utc_date()
+    challenge = daily_challenge(day)
+    best = await repository.daily_best_turns(user.user_id)
+
+    existing = await repository.get_daily_attempt(user.user_id, day)
+    if existing is not None:
+        lines = [translator.t("daily_already_done")]
+        if best > 0:
+            lines.append(translator.t("daily_best_turns", n=best))
+        await message.answer("\n".join(lines))
+        return
+
+    if lock.locked():
+        await message.answer(translator.t("still_writing"))
+        return
+
+    await message.answer(
+        translator.t(
+            "daily_intro",
+            genre=genre_label(challenge.genre, user.preferences.language),
+            premise=challenge.premise,
+        )
+    )
+
+    setup = StorySetup(
+        user_id=user.user_id,
+        title=translator.t("daily_title"),
+        genre=challenge.genre,
+        seed=challenge.premise,
+        protagonist=None,
+        language=user.preferences.language,
+        pov=user.preferences.pov,
+        tone=user.preferences.tone,
+        difficulty=user.preferences.difficulty,
+        section_length=user.preferences.section_length,
+    )
+
+    from destinies.bot.routers.play import notify_story_achievements, run_opening
+
+    result = await run_opening(
+        message=message,
+        setup=setup,
+        engine=engine,
+        translator=translator,
+        lock=lock,
+        bot=bot,
+        preferred=user.preferences.preferred,
+        streaming=user.preferences.streaming,
+    )
+    if result is not None and result.persisted:
+        recorded = await repository.record_daily_attempt(
+            user.user_id, day, result.story.id, created_at=utc_now()
+        )
+        if recorded:
+            await notify_story_achievements(
+                message, translator, repository, user.user_id, result.story
+            )
+        best = await repository.daily_best_turns(user.user_id)
+        if best > 0:
+            await message.answer(translator.t("daily_best_turns", n=best))

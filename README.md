@@ -5,8 +5,8 @@ the bot writes a scene, and you type whatever you want to do next. There are no
 fixed choice lists and no "press 1 to attack": the narrator reacts to free-form
 actions, one short section at a time.
 
-**Status: playable.** Phases 0-12 are implemented and tested except the daily
-challenge, the quote card and FTS5 search; those stay out of this list.
+**Status: playable.** Phases 0-12 are implemented and tested. Remaining work
+is hardening, CI and deployment packaging (Phases 13-14).
 
 ## Requirements
 
@@ -22,6 +22,12 @@ challenge, the quote card and FTS5 search; those stay out of this list.
 - Typographic cover image (PNG; embedded in PDF/EPUB exports).
 - Achievements: first story, first ending, genre explorer, 50 turns, 10k words,
   brutal survivor; `/achievements` lists them.
+- Daily challenge (`/daily`): date-seeded genre and premise, one attempt per
+  day, personal best-turn score.
+- Quote card (`/quote`): render a chosen passage (or `/quote <text>`) as a
+  styled PNG.
+- Full-text search (`/search <words>`) across your stories; read matching
+  stories from the results.
 - Exports: PDF, EPUB, Markdown, TXT.
 - Six languages (English, Persian, Dutch, Spanish, German, French); Persian is RTL.
 - Provider fallback chain (Gemini, Groq, OpenRouter, Cloudflare, Ollama) with
