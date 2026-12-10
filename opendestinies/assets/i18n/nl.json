@@ -165,5 +165,6 @@
   "contents": "Inhoud",
   "the_end": "Einde",
   "export_sent_size": "Verstuurd. Bestandsgrootte: {size}",
-  "cmd_export": "Verhaal exporteren (PDF, EPUB, Markdown, TXT)"
+  "cmd_export": "Verhaal exporteren (PDF, EPUB, Markdown, TXT)",
+  "btn_surprise": "Verras me"
 }

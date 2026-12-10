@@ -165,5 +165,6 @@
   "contents": "فهرست",
   "the_end": "پایان",
   "export_sent_size": "فرستاده شد. اندازه فایل: {size}",
-  "cmd_export": "خروجی داستان (PDF، EPUB، Markdown، TXT)"
+  "cmd_export": "خروجی داستان (PDF، EPUB، Markdown، TXT)",
+  "btn_surprise": "غافلگیر کن"
 }

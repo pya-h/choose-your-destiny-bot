@@ -52,22 +52,33 @@ def configure(
 
 
 def turn_keyboard(translator: Translator, *, suggestions: bool = True) -> InlineKeyboardMarkup:
-    row = [
-        InlineKeyboardButton(text=translator.t("btn_recap"), callback_data=encode("turn", "recap")),
-        InlineKeyboardButton(text=translator.t("btn_undo"), callback_data=encode("turn", "undo")),
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=translator.t("btn_recap"), callback_data=encode("turn", "recap")
+            ),
+            InlineKeyboardButton(text=translator.t("btn_undo"), callback_data=encode("turn", "undo")),
+        ]
     ]
     if suggestions:
-        row.append(
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=translator.t("btn_suggest"), callback_data=encode("turn", "suggest")
+                ),
+                InlineKeyboardButton(
+                    text=translator.t("btn_surprise"), callback_data=encode("turn", "surprise")
+                ),
+            ]
+        )
+    rows.append(
+        [
             InlineKeyboardButton(
-                text=translator.t("btn_suggest"), callback_data=encode("turn", "suggest")
+                text=translator.t("btn_end_story"), callback_data=encode("turn", "end")
             )
-        )
-    row.append(
-        InlineKeyboardButton(
-            text=translator.t("btn_end_story"), callback_data=encode("turn", "end")
-        )
+        ]
     )
-    return InlineKeyboardMarkup(inline_keyboard=[row[:2], row[2:]])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def end_confirm_keyboard(translator: Translator) -> InlineKeyboardMarkup:
@@ -348,9 +359,121 @@ async def on_undo(
     await target.answer(translator.t("undo_done"))
 
 
+_suggestions: dict[int, tuple[str, ...]] = {}
+
+
 @router.callback_query(F.data == encode("turn", "suggest"))
-async def on_suggest(callback: CallbackQuery, translator: Translator) -> None:
-    await callback.answer(translator.t("coming_soon"))  # Phase 12 implements Suggest
+async def on_suggest(
+    callback: CallbackQuery, translator: Translator, user: User, repository: Repository, engine: StoryEngine, lock: asyncio.Lock
+) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is None:
+        return
+    if lock.locked():
+        await target.answer(translator.t("still_writing"))
+        return
+    story = await repository.get_active_story(user.user_id)
+    if story is None:
+        await target.answer(translator.t("no_active_story"))
+        return
+    try:
+        suggestions = await engine.suggest(story, preferred=user.preferences.preferred)
+    except Exception:
+        logger.exception("suggest failed", extra={"event": "suggest_error", "user_id": user.user_id})
+        await target.answer(translator.t("error_generic"))
+        return
+    if not suggestions:
+        await target.answer(translator.t("error_generic"))
+        return
+    _suggestions[user.user_id] = suggestions
+    buttons = [
+        InlineKeyboardButton(text=suggestion[:60], callback_data=encode("suggest_pick", str(index)))
+        for index, suggestion in enumerate(suggestions)
+    ]
+    await target.answer(
+        translator.t("what_do_you_do"),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button] for button in buttons]),
+    )
+
+
+@router.callback_query(F.data.startswith("1.suggest_pick."))
+async def on_suggest_pick(
+    callback: CallbackQuery,
+    translator: Translator,
+    user: User,
+    repository: Repository,
+    lock: asyncio.Lock,
+    engine: StoryEngine,
+    bot: Bot,
+) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is None:
+        return
+    raw = callback.data or ""
+    value = raw.rsplit(".", 1)[1]
+    try:
+        index = int(value)
+    except ValueError:
+        await target.answer(translator.t("ns_stale"))
+        return
+    suggestions = _suggestions.get(user.user_id, ())
+    if not 0 <= index < len(suggestions):
+        await target.answer(translator.t("ns_stale"))
+        return
+    action = suggestions[index]
+    _suggestions.pop(user.user_id, None)
+    await run_action(
+        message=target,
+        story_engine=engine,
+        translator=translator,
+        lock=lock,
+        bot=bot,
+        user_id=user.user_id,
+        action=action,
+        preferred=user.preferences.preferred,
+        story_repository=repository,
+        streaming=user.preferences.streaming,
+    )
+
+
+@router.callback_query(F.data == encode("turn", "surprise"))
+async def on_surprise(
+    callback: CallbackQuery, translator: Translator, user: User, repository: Repository, lock: asyncio.Lock, engine: StoryEngine, bot: Bot
+) -> None:
+    await callback.answer()
+    target = _message_of(callback)
+    if target is None:
+        return
+    if lock.locked():
+        await target.answer(translator.t("still_writing"))
+        return
+    story = await repository.get_active_story(user.user_id)
+    if story is None:
+        await target.answer(translator.t("no_active_story"))
+        return
+    try:
+        suggestions = await engine.suggest(story, preferred=user.preferences.preferred)
+    except Exception:
+        logger.exception("surprise failed", extra={"event": "suggest_error", "user_id": user.user_id})
+        await target.answer(translator.t("error_generic"))
+        return
+    if not suggestions:
+        await target.answer(translator.t("error_generic"))
+        return
+    await run_action(
+        message=target,
+        story_engine=engine,
+        translator=translator,
+        lock=lock,
+        bot=bot,
+        user_id=user.user_id,
+        action=suggestions[0],
+        preferred=user.preferences.preferred,
+        story_repository=repository,
+        streaming=user.preferences.streaming,
+    )
 
 
 @router.message(Command("stop"))

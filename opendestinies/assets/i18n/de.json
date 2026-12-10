@@ -165,5 +165,6 @@
   "contents": "Inhalt",
   "the_end": "Ende",
   "export_sent_size": "Gesendet. Dateigröße: {size}",
-  "cmd_export": "Geschichte exportieren (PDF, EPUB, Markdown, TXT)"
+  "cmd_export": "Geschichte exportieren (PDF, EPUB, Markdown, TXT)",
+  "btn_surprise": "Überrasch mich"
 }

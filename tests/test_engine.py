@@ -410,3 +410,19 @@ async def test_recap_returns_three_narrator_beats_in_steady_state(repository: Re
 
     assert len(beats) == 3
     assert beats == ("Section 2.", "Section 3.", "Section 4.")
+
+
+async def test_suggest_returns_up_to_three_in_world_actions(repository: Repository) -> None:
+    suggestions_payload = json.dumps(
+        ["I listen at the door.", "I turn back toward the square.", "I knock twice.", "I sing."]
+    )
+    engine, _ = _engine(repository, _section("Rain fell."), suggestions_payload)
+    story = (await engine.start_story(_setup())).story
+
+    suggestions = await engine.suggest(story)
+
+    assert suggestions == (
+        "I listen at the door.",
+        "I turn back toward the square.",
+        "I knock twice.",
+    )
