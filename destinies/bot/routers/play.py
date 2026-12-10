@@ -246,7 +246,7 @@ async def _deliver(
         if result.finished:
             await message.answer(
                 render_ending(translator, result.story, result.meta.reason),
-                reply_markup=ending_keyboard(translator),
+                reply_markup=ending_keyboard(translator, result.story.id),
             )
         else:
             await message.answer(
@@ -543,7 +543,7 @@ async def on_end_confirm(
     if target is not None:
         await target.answer(
             render_ending(translator, ended),
-            reply_markup=ending_keyboard(translator),
+            reply_markup=ending_keyboard(translator, ended.id),
         )
         await notify_story_achievements(target, translator, repository, user.user_id, ended)
 

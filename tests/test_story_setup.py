@@ -176,6 +176,29 @@ async def test_random_picks_a_genre_and_a_curated_premise(repository: Repository
     assert isinstance(data.get("random_premise"), str)
 
 
+async def test_random_premise_does_not_leak_when_switching_to_specific_genre() -> None:
+    user = _user()
+    state = _state()
+    await state.set_state(NewStory.GENRE)
+    message, _ = make_message()
+
+    random_cb, _ = make_callback(encode("ns_genre", "random"), message=message)
+    await on_genre(random_cb, TRANSLATOR, user, state)
+
+    back_cb, _ = make_callback(encode("ns_back"), message=message)
+    await on_back(back_cb, TRANSLATOR, user, state)
+
+    specific_cb, _ = make_callback(encode("ns_genre", FIRST_GENRE), message=message)
+    await on_genre(specific_cb, TRANSLATOR, user, state)
+
+    skip_cb, _ = make_callback(encode("ns_skip"), message=message)
+    await on_premise_skip(skip_cb, TRANSLATOR, state)
+
+    data = await state.get_data()
+    assert data.get("genre") == FIRST_GENRE
+    assert data.get("premise") is None
+
+
 async def test_back_and_cancel_and_stale_callbacks(repository: Repository) -> None:
     user = _user()
     state = _state()

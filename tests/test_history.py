@@ -216,6 +216,29 @@ async def test_read_full_story_sends_only_narrator_rows(repository: Repository) 
     assert "SECRET2" not in rendered
 
 
+async def test_story_read_opens_that_story_not_latest(repository: Repository) -> None:
+    from destinies.bot.routers.history import on_story
+    from tests.bot_support import make_callback
+
+    await repository.upsert_user(1, "p", "P", NOW)
+    first = _story("s1", status=StoryStatus.ENDED, updated_at=NOW)
+    await _make(repository, first)
+    await repository.append_turn(first.id, 1, TurnKind.OPENING, "First story words.", None, NOW)
+
+    second = _story("s2", status=StoryStatus.ENDED, updated_at=NOW + timedelta(hours=1))
+    await _make(repository, second)
+    await repository.append_turn(second.id, 1, TurnKind.OPENING, "Second story words.", None, NOW)
+
+    message, sent = make_message()
+    callback, _answered = make_callback("1.story.read.s1", message=message, user_id=1)
+
+    await on_story(callback, TR, _user(), repository)
+
+    rendered = "\n".join(item["text"] for item in sent)
+    assert "First story words." in rendered
+    assert "Second story words." not in rendered
+
+
 async def test_delete_removes_story_and_turns(repository: Repository) -> None:
     await repository.upsert_user(1, "p", "P", NOW)
     story = _story("s1", status=StoryStatus.ACTIVE)

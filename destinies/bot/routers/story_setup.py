@@ -328,13 +328,14 @@ async def on_genre(
 
     if value == "custom":
         await state.set_state(NewStory.CUSTOM_GENRE)
+        await state.update_data(random_premise=None)
         await target.answer(translator.t("ns_custom_genre_title"))
         return
     if value == "random":
         chosen = random_genre()
         await state.update_data(genre=chosen.value, random_premise=secrets.choice(RANDOM_PREMISES))
     elif value in {genre.value for genre in all_genres()}:
-        await state.update_data(genre=value)
+        await state.update_data(genre=value, random_premise=None)
     else:
         await _stale(callback, translator)
         return
@@ -356,7 +357,7 @@ async def on_custom_genre(message: Message, translator: Translator, state: FSMCo
     if cleaned is None:
         await message.answer(translator.t("ns_invalid_text"))
         return
-    await state.update_data(genre=cleaned)
+    await state.update_data(genre=cleaned, random_premise=None)
     await _go_premise(message, translator, state)
 
 

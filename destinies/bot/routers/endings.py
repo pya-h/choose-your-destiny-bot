@@ -1,18 +1,14 @@
-"""Ending renderer per status and a safe placeholder for later export/read buttons."""
+"""Ending renderer per status; action buttons for export, reading and a new story."""
 
 from __future__ import annotations
 
-import asyncio
-
-from aiogram import F, Router
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram import Router
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from destinies.bot.callbacks import encode
 from destinies.bot.i18n import Translator
-from destinies.bot.streaming import render_chunks
-from destinies.db.repository import Repository
 from destinies.story.genres import genre_label
-from destinies.story.models import Story, StoryStatus, TurnKind, User
+from destinies.story.models import Story, StoryStatus
 
 router = Router(name="endings")
 
@@ -41,20 +37,22 @@ def render_ending(translator: Translator, story: Story, reason: str | None = Non
     return "\n\n".join(lines)
 
 
-def ending_keyboard(translator: Translator) -> InlineKeyboardMarkup:
+def ending_keyboard(translator: Translator, story_id: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=translator.t("btn_export_pdf"), callback_data=encode("export", "pdf")
+                    text=translator.t("btn_export_pdf"),
+                    callback_data=encode("story_export", "pdf", story_id),
                 ),
                 InlineKeyboardButton(
-                    text=translator.t("btn_export_epub"), callback_data=encode("export", "epub")
+                    text=translator.t("btn_export_epub"),
+                    callback_data=encode("story_export", "epub", story_id),
                 ),
             ],
             [
                 InlineKeyboardButton(
-                    text=translator.t("btn_read"), callback_data=encode("story", "read")
+                    text=translator.t("btn_read"), callback_data=encode("story", "read", story_id)
                 ),
                 InlineKeyboardButton(
                     text=translator.t("btn_new_story"), callback_data=encode("menu", "new")
@@ -62,28 +60,3 @@ def ending_keyboard(translator: Translator) -> InlineKeyboardMarkup:
             ],
         ]
     )
-
-
-@router.callback_query(F.data == encode("story", "read"))
-async def on_read(
-    callback: CallbackQuery, translator: Translator, user: User, repository: Repository
-) -> None:
-    await callback.answer()
-    if not isinstance(callback.message, Message):
-        return
-    stories = await repository.list_stories(user.user_id, 1)
-    if not stories:
-        await callback.message.answer(translator.t("no_active_story"))
-        return
-    story = stories[0]
-    all_turns = await repository.recent_turns(story.id, 1_000_000)
-    narrator_rows = [
-        turn for turn in all_turns if turn.kind in {TurnKind.NARRATOR, TurnKind.OPENING}
-    ]
-    if not narrator_rows:
-        await callback.message.answer(translator.t("recap_empty"))
-        return
-    for row in narrator_rows:
-        for chunk in render_chunks(row.text):
-            await callback.message.answer(chunk)
-            await asyncio.sleep(0.05)

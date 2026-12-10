@@ -71,7 +71,7 @@ def test_render_ending_without_reason() -> None:
 
 
 def test_ending_keyboard_offers_export_read_and_new() -> None:
-    markup = ending_keyboard(TR)
+    markup = ending_keyboard(TR, "s1")
     buttons = [button for row in markup.inline_keyboard for button in row]
     labels = {button.text for button in buttons}
     assert {
@@ -81,9 +81,9 @@ def test_ending_keyboard_offers_export_read_and_new() -> None:
         TR.t("btn_new_story"),
     } <= labels
     data = {button.callback_data for button in buttons}
-    assert "1.export.pdf" in data
-    assert "1.export.epub" in data
-    assert "1.story.read" in data
+    assert "1.story_export.pdf.s1" in data
+    assert "1.story_export.epub.s1" in data
+    assert "1.story.read.s1" in data
     assert "1.menu.new" in data
 
 
