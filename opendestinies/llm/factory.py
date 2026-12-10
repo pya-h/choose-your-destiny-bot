@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from opendestinies.config import ModelRegistry, Settings, build_model_registry
 from opendestinies.llm.client import LlmClient, OpenAICompatibleClient
 from opendestinies.llm.health import HealthRegistry
@@ -9,6 +11,14 @@ from opendestinies.llm.ratelimit import RateLimiter
 from opendestinies.llm.router import LlmRouter, RouterConfig
 from opendestinies.story.context import smallest_context_tokens
 from opendestinies.story.engine import EngineConfig
+
+
+@dataclass(frozen=True, slots=True)
+class LlmStack:
+    router: LlmRouter
+    client: OpenAICompatibleClient
+    registry: ModelRegistry
+    health: HealthRegistry
 
 
 def router_config(settings: Settings) -> RouterConfig:
@@ -62,3 +72,21 @@ def engine_config(settings: Settings, registry: ModelRegistry) -> EngineConfig:
         base_output_tokens=settings.max_output_tokens,
         context_turns=settings.context_turns,
     )
+
+
+def build_stack(settings: Settings, *, registry: ModelRegistry | None = None) -> LlmStack:
+    registry = registry or build_model_registry(settings)
+    client = OpenAICompatibleClient(
+        connect_timeout=settings.llm_connect_timeout_seconds,
+        read_timeout=settings.llm_read_timeout_seconds,
+        total_timeout=settings.llm_total_timeout_seconds,
+        probe_timeout=settings.health_probe_timeout_seconds,
+    )
+    health = HealthRegistry(ttl_seconds=settings.health_cache_seconds)
+    router = build_router_with(
+        client=client,
+        registry=registry,
+        config=router_config(settings),
+        health=health,
+    )
+    return LlmStack(router=router, client=client, registry=registry, health=health)

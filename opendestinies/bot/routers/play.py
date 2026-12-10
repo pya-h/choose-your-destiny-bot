@@ -353,8 +353,6 @@ async def on_end_confirm(
 ) -> None:
     await callback.answer()
     target = _message_of(callback)
-    if target is None:
-        return
 
     task = _active.get(user.user_id)
     if task is not None and not task.done():
@@ -363,16 +361,19 @@ async def on_end_confirm(
             await task
     story = await repository.get_active_story(user.user_id)
     if story is None:
-        await target.answer(translator.t("no_active_story"))
+        if target is not None:
+            await target.answer(translator.t("no_active_story"))
         return
     if story.status.is_finished:
-        await target.answer(translator.t("story_finished"))
+        if target is not None:
+            await target.answer(translator.t("story_finished"))
         return
     ended = await engine.end_story(story)
-    await target.answer(
-        render_ending(translator, ended),
-        reply_markup=ending_keyboard(translator),
-    )
+    if target is not None:
+        await target.answer(
+            render_ending(translator, ended),
+            reply_markup=ending_keyboard(translator),
+        )
 
 
 @router.callback_query(F.data == encode("cancel"))

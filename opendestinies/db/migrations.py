@@ -95,9 +95,14 @@ _SCHEMA_V1: tuple[str, ...] = (
 
 _SCHEMA_V2: tuple[str, ...] = ("ALTER TABLE users ADD COLUMN onboarded INTEGER NOT NULL DEFAULT 0",)
 
+_SCHEMA_V3: tuple[str, ...] = (
+    "ALTER TABLE users ADD COLUMN export_format TEXT NOT NULL DEFAULT 'pdf'",
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(version=1, statements=_SCHEMA_V1),
     Migration(version=2, statements=_SCHEMA_V2),
+    Migration(version=3, statements=_SCHEMA_V3),
 )
 
 

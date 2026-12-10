@@ -80,6 +80,13 @@ _WORD_RANGES: Mapping[SectionLength, tuple[int, int]] = {
 }
 
 
+class ExportFormat(StrEnum):
+    PDF = "pdf"
+    EPUB = "epub"
+    MARKDOWN = "markdown"
+    TXT = "txt"
+
+
 class StoryStatus(StrEnum):
     ACTIVE = "active"
     ENDED = "ended"
@@ -125,6 +132,7 @@ class UserPreferences:
     preferred_provider: str | None = None
     preferred_model: str | None = None
     streaming: bool = True
+    export_format: str = "pdf"
 
     def __post_init__(self) -> None:
         has_provider = self.preferred_provider is not None

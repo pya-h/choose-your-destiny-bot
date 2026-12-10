@@ -36,7 +36,8 @@ _STORY_COLUMNS = (
 _TURN_COLUMNS = "id, story_id, seq, kind, text, meta_json, created_at"
 _USER_COLUMNS = (
     "user_id, username, first_name, language, pov, tone, difficulty, section_length, "
-    "preferred_provider, preferred_model, streaming, created_at, last_seen_at, onboarded"
+    "preferred_provider, preferred_model, streaming, created_at, last_seen_at, onboarded, "
+    "export_format"
 )
 
 _STORY_VALUES = (
@@ -139,7 +140,7 @@ class Repository:
             """
             UPDATE users
             SET language = ?, pov = ?, tone = ?, difficulty = ?, section_length = ?,
-                preferred_provider = ?, preferred_model = ?, streaming = ?
+                preferred_provider = ?, preferred_model = ?, streaming = ?, export_format = ?
             WHERE user_id = ?
             """,
             (
@@ -151,6 +152,7 @@ class Repository:
                 preferences.preferred_provider,
                 preferences.preferred_model,
                 int(preferences.streaming),
+                preferences.export_format,
                 user_id,
             ),
         )
@@ -491,6 +493,7 @@ def _user_from_row(row: sqlite3.Row) -> User:
         preferred_provider=rows.optional_text(row, "preferred_provider"),
         preferred_model=rows.optional_text(row, "preferred_model"),
         streaming=rows.integer(row, "streaming") == 1,
+        export_format=rows.text(row, "export_format"),
     )
     return User(
         user_id=rows.integer(row, "user_id"),

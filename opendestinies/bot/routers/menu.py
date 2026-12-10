@@ -45,11 +45,6 @@ async def cmd_about(message: Message, translator: Translator) -> None:
     await message.answer(translator.t("about_text"), reply_markup=back_to_menu(translator))
 
 
-@router.message(Command("settings"))
-async def cmd_settings(message: Message, translator: Translator) -> None:
-    await message.answer(translator.t("coming_soon"))  # Phase 10 wires settings
-
-
 @router.callback_query(MENU_CALLBACKS)
 async def on_menu(
     callback: CallbackQuery,
@@ -80,8 +75,7 @@ async def on_menu(
         await show_stories(target, translator, user, repository)
     elif parsed.part == "continue":
         await _continue(target, translator, user, repository)
-    elif parsed.part == "settings":
-        await target.answer(translator.t("coming_soon"))  # Phase 10 wires settings
+
     # `menu.new` is handled by the story-setup router
 
 
