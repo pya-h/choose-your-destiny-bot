@@ -17,7 +17,7 @@ from opendestinies.llm.types import ChatRequest
 from opendestinies.story.models import Story, Turn, TurnKind
 
 _TURN_OVERHEAD_TOKENS = 16
-_MAX_CODEX_FACTS = 5
+_MAX_CODEX_FACTS = 50  # total canon facts retained; per-turn new facts are capped at five
 
 
 @dataclass(frozen=True, slots=True)

@@ -181,4 +181,5 @@ def _facts_lines(story: Story) -> tuple[str, ...]:
 def _data(value: str | None, limit: int) -> str:
     if value is None or not value.strip():
         return "(none — invent one)"
-    return f'"{clean_user_text(value, limit)}"'
+    cleaned = clean_user_text(value, limit).replace('"', "'")
+    return f'"{cleaned}"'

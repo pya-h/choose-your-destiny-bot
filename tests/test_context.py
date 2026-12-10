@@ -42,10 +42,10 @@ def test_select_turns_respects_the_turn_cap() -> None:
     assert select_turns(turns, max_turns=0, budget_tokens=10_000) == ()
 
 
-def test_codex_round_trip_caps_facts() -> None:
+def test_codex_round_trip_cleans_and_keeps_accumulated_facts() -> None:
     assert facts_from_codex(empty_codex()) == ()
     stored = codex_with_facts([" one ", "two", "", "three", "four", "five", "six"])
-    assert facts_from_codex(stored) == ("one", "two", "three", "four", "five")
+    assert facts_from_codex(stored) == ("one", "two", "three", "four", "five", "six")
     assert facts_from_codex("not json") == ()
 
 

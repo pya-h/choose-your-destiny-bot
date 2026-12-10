@@ -141,7 +141,8 @@ def all_genres() -> tuple[Genre, ...]:
 
 def random_genre(rng: Callable[[], float] | None = None) -> Genre:
     choice = rng or random.random
-    return list(Genre)[min(len(Genre) - 1, int(choice() * len(Genre)))]
+    position = int(choice() * len(Genre))
+    return list(Genre)[max(0, min(len(Genre) - 1, position))]
 
 
 def sanitize_custom_genre(value: str) -> str | None:
