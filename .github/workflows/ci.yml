@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Format check
+        run: uv run ruff format --check .
+      - name: Lint
+        run: uv run ruff check .
+      - name: Typecheck
+        run: uv run pyright
+      - name: Tests
+        run: uv run pytest -o addopts="" -q
+      - name: Secret and artifact scan
+        run: |
+          set -e
+          tracked=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.db(-wal|-shm)?$|\.log$|^exports/' | grep -v '\.env\.example$' || true)
+          if [ -n "$tracked" ]; then
+            echo "forbidden file tracked (.env, database, log or export):"
+            echo "$tracked"
+            exit 1
+          fi
+          if git grep -nE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY'; then
+            echo "private key material committed"
+            exit 1
+          fi
+          if git grep -nE '[0-9]{8,10}:[A-Za-z0-9_-]{35}' -- ':!tests' ':!.env.example'; then
+            echo "telegram bot token pattern committed"
+            exit 1
+          fi
+          echo "secret scan clean"

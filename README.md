@@ -51,6 +51,16 @@ make test       # pytest, no network
 make check      # lint + typecheck + test
 ```
 
+Without Telegram or provider keys:
+
+```sh
+uv run python -m destinies --dry-run      # one scripted story against a fake provider
+uv run python -m destinies --healthcheck  # config, provider key presence, DB read/write
+```
+
+`--healthcheck` exits non-zero when a check fails, so it doubles as a deployment
+smoke test. It never makes a paid request and never prints key values.
+
 ## Layout
 
 | Path | Purpose |
@@ -60,7 +70,7 @@ make check      # lint + typecheck + test
 | `destinies/llm/` | OpenAI-compatible streaming client and provider router |
 | `destinies/story/` | story state, prompts, context assembly |
 | `destinies/db/` | SQLite connection, migrations, queries |
-| `destinies/export/` | PDF, EPUB, Markdown and TXT output |
+| `destinies/export/` | PDF, EPUB, Markdown, TXT, cover and quote cards |
 | `tests/` | unit and integration tests |
 
 ## License

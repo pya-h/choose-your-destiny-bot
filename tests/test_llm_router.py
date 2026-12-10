@@ -368,3 +368,18 @@ async def test_daily_request_budget_zero_means_unlimited() -> None:
     )
     for _ in range(5):
         _events = [event async for event in router.stream(REQUEST)]
+
+
+async def test_content_refusal_is_not_retried_or_fallen_back() -> None:
+    from destinies.llm.errors import ProviderRefusalError
+
+    harness = Harness(
+        {
+            "gemini": [[ProviderRefusalError("gemini", "can't help with that")]],
+            "groq": [[text("ok")]],
+        }
+    )
+    with pytest.raises(ProviderRefusalError, match="can't help"):
+        await harness.collect()
+
+    assert harness.client.calls == [("gemini", "gemini-model")]  # no retry, no fallback

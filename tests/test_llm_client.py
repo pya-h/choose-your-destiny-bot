@@ -341,3 +341,31 @@ def test_extra_body_cannot_override_any_core_field() -> None:
     assert body["top_p"] == 0.5
     assert body["model"] != "evil"
     assert body["stream_options"] if False else True
+
+
+async def test_refusal_field_raises_provider_refusal(client: OpenAICompatibleClient) -> None:
+    from destinies.llm.errors import ProviderRefusalError
+
+    spec = provider_spec("groq")
+    refusal_chunk = json.dumps({"choices": [{"refusal": "I can't help with that"}]})
+
+    async with respx.mock:
+        respx.post(f"{spec.base_url}/chat/completions").mock(
+            return_value=httpx.Response(200, content=_sse(refusal_chunk, "[DONE]"))
+        )
+        with pytest.raises(ProviderRefusalError, match="can't help"):
+            await _collect(client, spec)
+
+
+async def test_delta_refusal_field_raises_provider_refusal(client: OpenAICompatibleClient) -> None:
+    from destinies.llm.errors import ProviderRefusalError
+
+    spec = provider_spec("groq")
+    refusal_chunk = json.dumps({"choices": [{"delta": {"refusal": "no"}}]})
+
+    async with respx.mock:
+        respx.post(f"{spec.base_url}/chat/completions").mock(
+            return_value=httpx.Response(200, content=_sse(refusal_chunk, "[DONE]"))
+        )
+        with pytest.raises(ProviderRefusalError, match="no"):
+            await _collect(client, spec)

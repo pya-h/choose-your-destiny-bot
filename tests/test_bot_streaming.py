@@ -185,3 +185,37 @@ async def test_concurrent_rendering_is_serialized() -> None:
 
     # ids are unique and content matches what was sent; no duplicates
     assert len(set(range(len(transport.sent)))) == len(transport.sent)
+
+
+async def test_streaming_edits_resume_after_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        waits.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+    class FloodOnceTransport(FakeTransport):
+        def __init__(self) -> None:
+            super().__init__()
+            self._flooded = False
+
+        async def edit_text(self, chat_id: int, message_id: int, text: str) -> None:
+            if not self._flooded:
+                self._flooded = True
+                raise TelegramRetryAfter(
+                    method=None,  # pyright: ignore[reportArgumentType]
+                    message="slow down",
+                    retry_after=7,
+                )
+            await super().edit_text(chat_id, message_id, text)
+
+    transport = FloodOnceTransport()
+    streaming = StreamingMessage(chat_id=1, transport=transport, interval=10_000.0)
+    await streaming.start()
+    await streaming.feed("Hello world.")
+    await streaming.finalize()
+
+    assert 7 in waits
+    assert transport.edits  # edit eventually applied
+    assert transport.edits[-1].startswith("Hello world.")

@@ -1,9 +1,14 @@
+import io
+from pathlib import Path
+
 import pytest
+from pydantic import SecretStr
 
 from destinies import __version__
-from destinies.cli import NOT_WIRED_EXIT, main, parse_args
+from destinies.cli import main, parse_args, run_healthcheck
 from destinies.llm.fake import DRY_RUN_STORY
 from destinies.logging_setup import LogFormat, LogLevel
+from tests.support import settings_with
 
 
 def test_version_prints_package_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -65,8 +70,63 @@ def test_dry_run_streams_the_scripted_story(capsys: pytest.CaptureFixture[str]) 
     assert DRY_RUN_STORY.strip() in capsys.readouterr().out
 
 
-def test_unwired_healthcheck_exits_with_distinct_code(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert main(["--healthcheck"]) == NOT_WIRED_EXIT
-    assert "not implemented yet" in capsys.readouterr().err
+def test_healthcheck_ok_reports_config_providers_and_database(tmp_path: Path) -> None:
+    settings = settings_with(
+        gemini_api_key=SecretStr("test-key"),
+        database_path=tmp_path / "health.db",
+    )
+    out = io.StringIO()
+
+    assert run_healthcheck(settings, out) == 0
+
+    rendered = out.getvalue()
+    assert "config: OK" in rendered
+    assert "provider gemini: key present" in rendered
+    assert "provider groq: no key" in rendered
+    assert "provider ollama: local, no key needed" in rendered
+    assert "database: OK" in rendered
+    assert "healthcheck: OK" in rendered
+    assert (tmp_path / "health.db").exists()
+
+
+def test_healthcheck_fails_with_no_provider_configured(tmp_path: Path) -> None:
+    settings = settings_with(
+        llm_providers=["gemini"],
+        gemini_api_key=None,
+        ollama_models=[],
+        database_path=tmp_path / "health.db",
+    )
+    out = io.StringIO()
+
+    assert run_healthcheck(settings, out) == 1
+    assert "config: FAIL" in out.getvalue()
+
+
+def test_healthcheck_never_prints_secrets(tmp_path: Path) -> None:
+    settings = settings_with(
+        gemini_api_key=SecretStr("super-secret-value"),
+        database_path=tmp_path / "health.db",
+    )
+    out = io.StringIO()
+
+    run_healthcheck(settings, out)
+
+    assert "super-secret-value" not in out.getvalue()
+
+
+def test_main_healthcheck_wires_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    settings = settings_with(
+        gemini_api_key=SecretStr("test-key"),
+        database_path=tmp_path / "health.db",
+    )
+
+    def fake_settings() -> object:
+        return settings
+
+    def no_logging(*args: object) -> None:
+        return None
+
+    monkeypatch.setattr("destinies.cli.Settings", fake_settings)
+    monkeypatch.setattr("destinies.cli.setup_logging", no_logging)
+
+    assert main(["--healthcheck"]) == 0

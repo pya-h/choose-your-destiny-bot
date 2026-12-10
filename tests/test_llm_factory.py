@@ -1,3 +1,5 @@
+import pytest
+
 from destinies.config import build_model_registry
 from destinies.llm.factory import engine_config, router_config
 from tests.support import settings_with
@@ -32,3 +34,18 @@ def test_engine_config_comes_from_settings_and_registry() -> None:
     assert config.context_turns == 5
     assert config.base_output_tokens == 900
     assert config.context_tokens == min(item.spec.context_tokens for item in registry.models)
+
+
+def test_no_key_configured_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    from destinies.config import ConfigurationError, ProviderName, Settings, build_model_registry
+
+    monkeypatch.delenv("OLLAMA_MODELS", raising=False)
+    settings = Settings(
+        llm_providers=[ProviderName.GEMINI],
+        llm_disabled=[],
+        gemini_api_key=None,
+        gemini_models=["gemini-3.5-flash-lite"],
+        ollama_models=[],
+    )
+    with pytest.raises(ConfigurationError):
+        build_model_registry(settings)

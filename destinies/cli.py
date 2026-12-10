@@ -7,20 +7,26 @@ import asyncio
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TextIO
 
 from destinies import __version__
 from destinies.bot.app import run_bot
-from destinies.config import Settings
+from destinies.config import (
+    ConfigurationError,
+    ProviderName,
+    Settings,
+    build_model_registry,
+)
+from destinies.db.connection import Database
+from destinies.db.migrations import apply_migrations
+from destinies.db.rows import integer
 from destinies.llm.fake import fake_setup
 from destinies.llm.health import HealthRegistry
 from destinies.llm.ratelimit import RateLimiter
 from destinies.llm.router import LlmRouter
 from destinies.llm.types import ChatMessage, ChatRequest, TextDelta
 from destinies.logging_setup import setup_logging
-
-# distinct from 2 (bad usage) so scripts can tell "not built yet" from "bad flags"
-NOT_WIRED_EXIT = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,9 +70,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_dry_run(sys.stdout)
         return 0
     if options.healthcheck:
-        _configure_logging()
-        sys.stderr.write("destinies: --healthcheck mode is not implemented yet\n")
-        return NOT_WIRED_EXIT
+        settings = Settings()
+        setup_logging(settings.log_level, settings.log_format, settings.secret_values())
+        return run_healthcheck(settings, sys.stdout)
     asyncio.run(run_bot())
     return 0
 
@@ -74,6 +80,56 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _configure_logging() -> None:
     settings = Settings()
     setup_logging(settings.log_level, settings.log_format, settings.secret_values())
+
+
+def run_healthcheck(settings: Settings, out: TextIO) -> int:
+    """Check config, provider key presence and DB read/write; never a paid request."""
+    failures = 0
+
+    try:
+        registry = build_model_registry(settings)
+    except ConfigurationError as error:
+        out.write(f"config: FAIL - {error}\n")
+        failures += 1
+    else:
+        providers = ", ".join(sorted({item.ref.provider for item in registry.models}))
+        out.write(f"config: OK - {len(registry.models)} model(s) from {providers}\n")
+
+    for provider in ProviderName:
+        if provider is ProviderName.OLLAMA:
+            out.write(f"provider {provider.value}: local, no key needed\n")
+        elif settings.api_key_for(provider) is not None:
+            out.write(f"provider {provider.value}: key present\n")
+        else:
+            out.write(f"provider {provider.value}: no key\n")
+
+    try:
+        asyncio.run(_check_database(settings.database_path))
+    except Exception as error:  # a healthcheck reports every failure instead of a traceback
+        out.write(f"database: FAIL - {error}\n")
+        failures += 1
+    else:
+        out.write(f"database: OK - read/write at {settings.database_path}\n")
+
+    if failures:
+        out.write(f"healthcheck: {failures} check(s) failed\n")
+        return 1
+    out.write("healthcheck: OK\n")
+    return 0
+
+
+async def _check_database(path: Path) -> None:
+    database = await Database.open(path)
+    try:
+        await apply_migrations(database)
+        await database.execute("CREATE TEMP TABLE healthcheck (value INTEGER NOT NULL)")
+        await database.execute("INSERT INTO healthcheck (value) VALUES (1)")
+        row = await database.fetch_one("SELECT value FROM healthcheck")
+        if row is None or integer(row, "value") != 1:
+            raise RuntimeError("database write/read round trip failed")
+        await database.execute("DROP TABLE healthcheck")
+    finally:
+        await database.close()
 
 
 def run_dry_run(out: TextIO) -> None:
